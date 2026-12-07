@@ -37,10 +37,18 @@ Paste a repo URL and Unvibe turns *that repo* into a step-by-step course. The us
 - **Re-sync**: after the user vibe-codes more, Unvibe makes lessons only for the diff.
 - **Flow tracing** as a first-class view: most vibe coders don't know how a click becomes a database row, and that is the main thing to understand.
 
+## Decisions
+
+- 2026-12-07: The name is **Unvibe**.
+- 2026-12-07: It is a **web app**, and the learner's code runs in an isolated cloud sandbox.
+- 2026-12-07: There is **no fixed first stack.** AI analyzes whatever stack the repo uses and builds the lessons from it.
+- 2026-12-07: AI means hosted models (Claude, ChatGPT), not local models such as Ollama. Token management is required.
+- 2026-12-07: The learner writes all the code. Unvibe prepares the lessons and never writes code for them.
+- ~~First stack: Next.js + Prisma/Supabase~~ (replaced by "any stack", 2026-12-07)
+- ~~Web + WebContainers~~ (WebContainers only runs Node, so it can't cover any stack; see ARCHITECTURE.md §2)
+
 ## Open questions
 
-- **Platform**: web app or desktop (like Hestia)? Web plus WebContainers is the simplest way to run user code.
-- **First stack to support**: probably Next.js + Prisma/Supabase, since that is the most common vibe-coded stack. Others come later.
-- **Analysis engine**: static parsing (tree-sitter) for structure plus an LLM for explanations, with explanations cached per file hash.
-- **Private code**: where repos are cloned, how long they're kept, and whether they are used to train anything (answer: no).
+- **Who pays for the AI** (see ARCHITECTURE.md §3): the user's own ChatGPT plan via Sign in with ChatGPT, the user's own API key, Unvibe credits, or a mix. Claude subscriptions can't be used by third-party apps.
+- **Private code**: where repos are cloned, how long they are kept, and whether they are used for training (answer: no).
 - **Pricing**: per repo or per month.
