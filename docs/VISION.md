@@ -44,11 +44,13 @@ Paste a repo URL and Unvibe turns *that repo* into a step-by-step course. The us
 - 2026-12-07: There is **no fixed first stack.** AI analyzes whatever stack the repo uses and builds the lessons from it.
 - 2026-12-07: AI means hosted models (Claude, ChatGPT), not local models such as Ollama. Token management is required.
 - 2026-12-07: The learner writes all the code. Unvibe prepares the lessons and never writes code for them.
+- 2026-12-07: AI runs on the **learner's own Claude / ChatGPT subscription**. Sign-in works like Hestia (official CLIs, run by the local helper Unvibe Connect). Claude is labelled Experimental. ~~Who pays for AI: open question~~
+- 2026-12-07: Usage is shown as **% of the learner's limit** (100% = their plan's limit), with an estimate before anything is spent. It is never shown as a token count.
 - ~~First stack: Next.js + Prisma/Supabase~~ (replaced by "any stack", 2026-12-07)
 - ~~Web + WebContainers~~ (WebContainers only runs Node, so it can't cover any stack; see ARCHITECTURE.md §2)
 
 ## Open questions
 
-- **Who pays for the AI** (see ARCHITECTURE.md §3): the user's own ChatGPT plan via Sign in with ChatGPT, the user's own API key, Unvibe credits, or a mix. Claude subscriptions can't be used by third-party apps.
+- **Unvibe Connect install**: a plain installer, or a one-line command? Beta users are vibe coders, so it has to be one click.
 - **Private code**: where repos are cloned, how long they are kept, and whether they are used for training (answer: no).
 - **Pricing**: per repo or per month.

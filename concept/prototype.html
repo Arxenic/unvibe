@@ -61,7 +61,7 @@ button:focus-visible,[tabindex]:focus-visible,input:focus-visible{outline:2px so
 .seg button.on{border-color:var(--acc-line);color:var(--ink);background:var(--acc-soft)}
 .sub{font-size:12px;color:var(--dim)}
 .imp-log{padding:34px 30px;overflow:auto;overflow-x:hidden;min-width:0;display:flex;flex-direction:column;gap:18px}
-.log{font-family:var(--mono);font-size:12.5px;line-height:1.85;color:var(--mute);min-height:220px}
+.log{font-family:var(--mono);font-size:12.5px;line-height:1.85;color:var(--mute);min-height:80px}
 .log .l{opacity:0;transform:translateY(3px);transition:.25s}
 .log .l.in{opacity:1;transform:none}
 .log .ok{color:var(--ok)} .log .warn{color:var(--acc)} .log b{color:var(--ink);font-weight:500}
@@ -70,6 +70,24 @@ button:focus-visible,[tabindex]:focus-visible,input:focus-visible{outline:2px so
 .stack>div:last-child{border-right:0}
 .stack .v{font-size:14px;font-weight:500;margin-top:2px}
 .hidden{display:none!important}
+.ai{border:1px solid var(--line2);border-radius:6px;overflow:hidden}
+.ai .row{display:grid;grid-template-columns:1fr auto;align-items:center;padding:9px 11px;border-top:1px solid var(--line);gap:10px}
+.ai .row:first-child{border-top:0}
+.ai .nm{font-size:13px;font-weight:500}
+.ai .meta{font-size:11.5px;color:var(--dim)}
+.ai .row.on .meta b{color:var(--ok);font-weight:500}
+.ai input{accent-color:var(--acc);margin:0 8px 0 0;vertical-align:-2px}
+.est{border:1px solid var(--acc-line);border-radius:6px;padding:14px 16px;max-width:520px}
+.est .big{font-size:22px;font-weight:600;letter-spacing:-.01em}
+.est .big small{font-size:13px;font-weight:400;color:var(--mute);margin-left:6px}
+.meter{position:relative;height:10px;border-radius:5px;background:var(--line);margin:12px 0 6px;overflow:hidden}
+.meter i{position:absolute;top:0;bottom:0;left:0}
+.meter .used{background:var(--dim)}
+.meter .add{background:var(--acc);opacity:.85}
+.mlab{display:flex;justify-content:space-between;font:11px var(--mono);color:var(--dim)}
+.mlab b{color:var(--acc);font-weight:500}
+.scope{display:flex;gap:6px;margin:12px 0 4px;flex-wrap:wrap}
+.est .acts{display:flex;gap:8px;margin-top:12px}
 
 /* 2 map */
 #s-map{grid-template-columns:1fr 290px}
@@ -269,11 +287,30 @@ svg.wires path.now{stroke:var(--acc);stroke-width:2;stroke-dasharray:5 4;animati
         </div>
         <div class="sub" style="margin-top:6px">Changes the depth of explanations and how much code is hidden from you.</div>
       </div>
-      <div><button class="btn pri" id="analyze">Analyze repo</button></div>
+      <div class="field">
+        <label class="k">AI (your own subscription)</label>
+        <div class="ai">
+          <div class="row on"><div><div class="nm"><input type="radio" name="ai" checked>Claude</div><div class="meta"><b>● Signed in</b> through Unvibe Connect · weekly limit 23% used</div></div><button class="icon">Switch</button></div>
+          <div class="row"><div><div class="nm"><input type="radio" name="ai">ChatGPT</div><div class="meta">Sign in with ChatGPT · uses your Plus/Pro plan</div></div><button class="btn" style="padding:4px 10px;font-size:12px">Sign in</button></div>
+        </div>
+        <div class="sub" style="margin-top:6px">Unvibe never sees your password. Sign-in happens on Claude's or OpenAI's own page.</div>
+      </div>
+      <div><button class="btn pri" id="analyze">Scan repo</button> <span class="sub" style="margin-left:8px">free, no AI</span></div>
     </div>
     <div class="imp-log">
       <div class="k">Analysis</div>
       <div class="log" id="log"><div class="l in" style="color:var(--dim)">Waiting for a repo…</div></div>
+      <div id="est" class="est hidden">
+        <div class="k" style="margin-bottom:6px">Before we spend anything</div>
+        <div class="big" id="estBig">≈ 11% <small>of your weekly Claude limit</small></div>
+        <div class="meter"><i class="used" style="width:23%"></i><i class="add" id="estAdd" style="left:23%;width:11%"></i></div>
+        <div class="mlab"><span>used 23%</span><span id="estAfter">after analysis <b>≈ 34%</b></span><span>100%</span></div>
+        <div class="scope seg" data-seg id="scope">
+          <button class="on" data-p="11">Whole app</button><button data-p="5">Core flows only</button><button data-p="2">One folder</button>
+        </div>
+        <div class="sub">Line explanations are made only when you open a lesson, about 0.3% each. Estimate is based on 2,318 lines and is corrected after every run.</div>
+        <div class="acts"><button class="btn pri" id="go">Analyze</button><button class="btn" id="cancelEst">Not now</button></div>
+      </div>
       <div id="stack" class="hidden">
         <div class="k" style="margin-bottom:8px">Detected stack</div>
         <div class="stack">
@@ -452,25 +489,41 @@ let toastT;
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('in'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('in'), 2600); }
 
 /* ---------- 01 import ---------- */
-const LOG = [
+const SCAN = [
   ['Cloning <b>arxenic/habit-streak</b>…', ''],
   ['47 files · 2,318 lines of code', ''],
-  ['Next.js App Router, Prisma + Postgres, NextAuth', 'ok'],
+  ['Detected: TypeScript, Next.js App Router, Prisma + Postgres, NextAuth', 'ok'],
+];
+const LOG = [
   ['Database: 3 models — User, Habit, Checkin', ''],
   ['Server: 4 route handlers, 2 shared modules', ''],
   ['Frontend: 2 pages, 3 components', ''],
   ['Traced 4 user flows from button to database', ''],
   ['Ordered 15 lessons by dependency (data → server → screen)', 'ok'],
   ['3 things worth knowing before you ship', 'warn'],
+  ['Used 10.6% of your weekly Claude limit (23% → 33.6%)', ''],
 ];
-$('#analyze').addEventListener('click', () => {
-  const log = $('#log'); log.innerHTML = ''; $('#stack').classList.add('hidden');
-  LOG.forEach(([t, c], i) => setTimeout(() => {
+function play(lines, done){
+  const log = $('#log');
+  lines.forEach(([t, c], i) => setTimeout(() => {
     const d = document.createElement('div'); d.className = 'l ' + c; d.innerHTML = (c === 'ok' ? '✓ ' : c === 'warn' ? '! ' : '· ') + t;
     log.appendChild(d); requestAnimationFrame(() => d.classList.add('in'));
-    if (i === LOG.length - 1) setTimeout(() => $('#stack').classList.remove('hidden'), 300);
+    if (i === lines.length - 1 && done) setTimeout(done, 300);
   }, 260 * i));
+}
+$('#analyze').addEventListener('click', () => {
+  $('#log').innerHTML = ''; $('#stack').classList.add('hidden'); $('#est').classList.add('hidden');
+  play(SCAN, () => $('#est').classList.remove('hidden'));
 });
+$('#scope').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const p = +b.dataset.p;
+  $('#estBig').innerHTML = `≈ ${p}% <small>of your weekly Claude limit</small>`;
+  $('#estAdd').style.width = p + '%';
+  $('#estAfter').innerHTML = `after analysis <b>≈ ${23 + p}%</b>`;
+});
+$('#cancelEst').onclick = () => $('#est').classList.add('hidden');
+$('#go').onclick = () => { $('#est').classList.add('hidden'); play(LOG, () => $('#stack').classList.remove('hidden')); };
 
 /* ---------- 02 map ---------- */
 const EDGES = [['page','form'],['page','list'],['list','badge'],['form','post'],['list','get'],['badge','chk'],
