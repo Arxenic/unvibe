@@ -1,0 +1,760 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Unvibe — concept prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0e0f11; --panel:#141519; --panel2:#1a1b20; --line:#25272d; --line2:#30333a;
+  --ink:#e8e5de; --mute:#94918a; --dim:#5e5d5a; --ghost:#4d5056;
+  --acc:#f0a541; --acc-soft:rgba(240,165,65,.13); --acc-line:rgba(240,165,65,.55);
+  --ok:#8fc088; --bad:#e46b5e; --bad-soft:rgba(228,107,94,.22);
+  --kw:#d7a0e0; --str:#a9cf86; --num:#e8b06a; --fn:#82b8e8;
+  --sans:"IBM Plex Sans",system-ui,sans-serif; --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{color-scheme:dark}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:13.5px/1.5 var(--sans)}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0}
+button:focus-visible,[tabindex]:focus-visible,input:focus-visible{outline:2px solid var(--acc-line);outline-offset:2px}
+.mono{font-family:var(--mono)}
+.app{display:grid;grid-template-rows:46px 1fr;height:780px;border:1px solid var(--line);overflow:hidden}
+
+/* top bar */
+.top{display:flex;align-items:center;gap:18px;padding:0 14px;border-bottom:1px solid var(--line);background:var(--panel)}
+.brand{font-family:var(--mono);font-weight:500;letter-spacing:-.02em;font-size:15px}
+.brand b{color:var(--acc);font-weight:500}
+.repo{font-family:var(--mono);font-size:12px;color:var(--mute);padding:3px 8px;border:1px solid var(--line2);border-radius:4px}
+.steps{display:flex;gap:2px;margin-left:6px}
+.steps button{padding:6px 11px;border-radius:5px;color:var(--mute);font-size:13px}
+.steps button span{font-family:var(--mono);font-size:11px;color:var(--dim);margin-right:6px}
+.steps button:hover{color:var(--ink);background:var(--panel2)}
+.steps button.on{color:var(--ink);background:var(--panel2);box-shadow:inset 0 -2px 0 var(--acc)}
+.steps button.on span{color:var(--acc)}
+.tag{margin-left:auto;font-size:11px;color:var(--dim);font-family:var(--mono)}
+
+.screen{display:none;min-height:0;overflow:hidden}
+.screen.on{display:grid}
+.k{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);font-weight:500}
+.chip{display:inline-block;font-size:11px;padding:1px 7px;border:1px solid var(--line2);border-radius:999px;color:var(--mute);margin:0 4px 4px 0}
+.btn{padding:7px 13px;border-radius:5px;border:1px solid var(--line2);background:var(--panel2);font-size:13px}
+.btn:hover{border-color:var(--dim)}
+.btn.pri{background:var(--acc);color:#1a1307;border-color:var(--acc);font-weight:600}
+.btn.pri:hover{filter:brightness(1.07)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+
+/* 1 import */
+#s-import{grid-template-columns:minmax(320px,440px) 1fr}
+.imp-form{padding:34px 30px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:22px;overflow:auto}
+.imp-form h1{font-size:22px;font-weight:600;margin:0;letter-spacing:-.01em}
+.imp-form p{margin:4px 0 0;color:var(--mute)}
+.field label{display:block;margin-bottom:7px}
+.url{display:flex;border:1px solid var(--line2);border-radius:6px;background:var(--panel);overflow:hidden}
+.url span{padding:9px 0 9px 11px;color:var(--dim);font-family:var(--mono);font-size:12.5px}
+.url input{flex:1;background:none;border:0;color:var(--ink);font:12.5px var(--mono);padding:9px 11px 9px 2px;outline:none}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{padding:6px 11px;border:1px solid var(--line2);border-radius:5px;color:var(--mute);font-size:12.5px}
+.seg button.on{border-color:var(--acc-line);color:var(--ink);background:var(--acc-soft)}
+.sub{font-size:12px;color:var(--dim)}
+.imp-log{padding:34px 30px;overflow:auto;overflow-x:hidden;min-width:0;display:flex;flex-direction:column;gap:18px}
+.log{font-family:var(--mono);font-size:12.5px;line-height:1.85;color:var(--mute);min-height:220px}
+.log .l{opacity:0;transform:translateY(3px);transition:.25s}
+.log .l.in{opacity:1;transform:none}
+.log .ok{color:var(--ok)} .log .warn{color:var(--acc)} .log b{color:var(--ink);font-weight:500}
+.stack{display:grid;grid-template-columns:repeat(4,auto);gap:0;border:1px solid var(--line);border-radius:6px;width:max-content;max-width:100%}
+.stack>div{padding:10px 16px;border-right:1px solid var(--line)}
+.stack>div:last-child{border-right:0}
+.stack .v{font-size:14px;font-weight:500;margin-top:2px}
+.hidden{display:none!important}
+
+/* 2 map */
+#s-map{grid-template-columns:1fr 290px}
+.map{position:relative;padding:22px 26px;overflow:auto}
+.cols{display:grid;grid-template-columns:repeat(3,1fr);gap:56px;position:relative;z-index:1}
+.col h3{margin:0 0 12px;font-size:12px;font-weight:500;color:var(--mute);display:flex;justify-content:space-between}
+.col h3 span{font-family:var(--mono);color:var(--dim)}
+.node{border:1px solid var(--line2);background:var(--panel);border-radius:6px;padding:8px 10px;margin-bottom:10px;transition:border-color .2s,background .2s,opacity .2s}
+.node .t{font-family:var(--mono);font-size:12px}
+.node .d{font-size:11.5px;color:var(--mute);margin-top:1px}
+.node .f{font-family:var(--mono);font-size:10.5px;color:var(--dim);margin-top:4px;line-height:1.5}
+.node .warnmark{color:var(--acc);font-size:11px;margin-left:4px}
+.map.tracing .node{opacity:.45}
+.map.tracing .node.seen{opacity:.85;border-color:var(--line2)}
+.map.tracing .node.now{opacity:1;border-color:var(--acc);background:var(--acc-soft)}
+svg.wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+svg.wires path{fill:none;stroke:var(--line2);stroke-width:1.2}
+svg.wires path.seen{stroke:rgba(240,165,65,.4);stroke-width:1.4}
+svg.wires path.now{stroke:var(--acc);stroke-width:2;stroke-dasharray:5 4;animation:flow 0.9s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-18}}
+@media (prefers-reduced-motion:reduce){svg.wires path.now{animation:none}}
+.trace{border-left:1px solid var(--line);background:var(--panel);padding:20px 18px;display:flex;flex-direction:column;gap:14px;overflow:auto}
+.flows button{display:block;width:100%;text-align:left;padding:7px 9px;border-radius:5px;color:var(--mute);font-size:13px}
+.flows button.on{background:var(--panel2);color:var(--ink)}
+.flows button:disabled{opacity:.45;cursor:default}
+.tstep{border-top:1px solid var(--line);padding-top:14px}
+.tstep .n{font-family:var(--mono);font-size:11px;color:var(--acc)}
+.tstep h4{margin:3px 0 6px;font-size:14px;font-weight:500}
+.tstep p{margin:0;color:var(--mute);font-size:12.8px}
+.tstep code{font-family:var(--mono);font-size:11.5px;color:var(--ink);background:var(--panel2);padding:1px 4px;border-radius:3px}
+.tnav{display:flex;gap:6px;align-items:center}
+.tnav .c{font-family:var(--mono);font-size:11px;color:var(--dim);margin-left:auto}
+
+/* 3 path */
+#s-path{grid-template-columns:1fr 300px}
+.path{overflow:auto;padding:22px 28px}
+.path-head{display:flex;align-items:baseline;gap:14px;margin-bottom:16px}
+.path-head h2{margin:0;font-size:18px;font-weight:600}
+.path-head .sub{font-size:12.5px}
+.bar{height:4px;background:var(--line);border-radius:2px;width:160px;overflow:hidden;margin-left:auto;align-self:center}
+.bar i{display:block;height:100%;background:var(--acc)}
+.chap{margin-bottom:6px}
+.chap>h3{font-size:12px;font-weight:500;color:var(--mute);margin:14px 0 4px;display:flex;gap:8px}
+.chap>h3 span{font-family:var(--mono);color:var(--dim)}
+.lesson{display:grid;grid-template-columns:38px 1fr auto 90px;align-items:center;gap:10px;padding:8px 10px;border-radius:6px}
+.lesson:hover{background:var(--panel)}
+.lesson .num{font-family:var(--mono);font-size:11.5px;color:var(--dim)}
+.lesson .ti{font-size:13.5px}
+.lesson .fi{font-family:var(--mono);font-size:11px;color:var(--dim)}
+.lesson .cs{text-align:right}
+.lesson .st{font-size:12px;color:var(--dim);text-align:right;font-family:var(--mono)}
+.lesson.done .ti{color:var(--mute)} .lesson.done .st{color:var(--ok)}
+.lesson.cur{background:var(--acc-soft);outline:1px solid var(--acc-line)}
+.lesson.cur .num{color:var(--acc)}
+.side{border-left:1px solid var(--line);background:var(--panel);padding:20px 18px;overflow:auto}
+.side h3{margin:0 0 4px;font-size:14px;font-weight:600}
+.side>.sub{margin-bottom:14px}
+.flag{padding:11px 0;border-top:1px solid var(--line)}
+.flag .h{font-size:13px;font-weight:500;display:flex;gap:7px;align-items:baseline}
+.flag .h i{font-style:normal;font-family:var(--mono);font-size:10.5px;padding:0 5px;border-radius:3px;background:var(--acc-soft);color:var(--acc)}
+.flag .h i.perf{background:rgba(130,184,232,.12);color:var(--fn)}
+.flag .w{font-family:var(--mono);font-size:11px;color:var(--dim);margin:2px 0 4px}
+.flag p{margin:0;color:var(--mute);font-size:12.5px}
+.gl{margin-top:18px}
+.gl .row{display:flex;justify-content:space-between;font-size:12.5px;padding:3px 0;color:var(--mute)}
+.gl .row span:last-child{font-family:var(--mono);color:var(--dim);font-size:11.5px}
+
+/* 4 workbench */
+#s-work{grid-template-columns:210px 1fr 290px}
+.wb-left{border-right:1px solid var(--line);background:var(--panel);overflow:auto;padding:14px 0}
+.wb-left .k{padding:0 14px;margin:4px 0 6px}
+.lstep{display:flex;gap:8px;padding:5px 14px;font-size:12.5px;color:var(--mute)}
+.lstep i{font-style:normal;font-family:var(--mono);font-size:11px;color:var(--dim);width:14px}
+.lstep.on{color:var(--ink)} .lstep.on i{color:var(--acc)} .lstep.done{color:var(--dim)} .lstep.done i{color:var(--ok)}
+.tree{margin-top:14px}
+.tf{display:flex;align-items:center;gap:7px;padding:3px 14px;font-family:var(--mono);font-size:11.8px;color:var(--mute);white-space:nowrap}
+.tf.dir{color:var(--dim)}
+.tf .dot{width:6px;height:6px;border-radius:50%;background:var(--line2);flex:none}
+.tf.ok .dot{background:var(--ok)} .tf.cur{color:var(--ink);background:var(--panel2)} .tf.cur .dot{background:var(--acc)}
+.tf.warn .dot{background:transparent;border:1px solid var(--acc)}
+.wb-mid{display:grid;grid-template-rows:38px 1fr 196px;min-width:0;min-height:0}
+.edhead{display:flex;align-items:center;gap:10px;padding:0 10px 0 0;border-bottom:1px solid var(--line);background:var(--panel)}
+.tab{height:100%;display:flex;align-items:center;gap:7px;padding:0 14px;font-family:var(--mono);font-size:12px;border-right:1px solid var(--line);background:var(--bg);box-shadow:inset 0 2px 0 var(--acc)}
+.tab small{color:var(--dim)}
+.modes{display:flex;border:1px solid var(--line2);border-radius:5px;overflow:hidden;margin-left:auto}
+.modes button{padding:3px 10px;font-size:12px;color:var(--mute);border-right:1px solid var(--line2)}
+.modes button:last-child{border-right:0}
+.modes button.on{background:var(--acc-soft);color:var(--ink)}
+.icon{padding:4px 8px;font-size:12px;color:var(--mute);border-radius:4px}
+.icon:hover{background:var(--panel2);color:var(--ink)}
+.editor:focus-visible{outline:none}
+.editor{overflow:auto;padding:12px 0 30px;font:12.8px/1.75 var(--mono);outline:none;cursor:text;position:relative;min-height:0}
+.editor:focus .code .cur{animation:blink 1.05s steps(1) infinite}
+@keyframes blink{50%{box-shadow:none}}
+.ln{display:flex;white-space:pre;padding-right:14px}
+.ln .no{width:44px;flex:none;text-align:right;padding-right:16px;color:var(--dim);user-select:none}
+.ln.active{background:rgba(255,255,255,.025)}
+.ln.active .no{color:var(--mute)}
+.ln.insp{background:var(--acc-soft)}
+.code span{white-space:pre}
+.code .gh{color:var(--ghost)}
+.code .hid{color:transparent;border-bottom:1px dashed #3a3c42}
+.code .sp{color:transparent}
+.code .ok{color:var(--ink)}
+.code .ok.kw{color:var(--kw)} .code .ok.str{color:var(--str)} .code .ok.num{color:var(--num)} .code .ok.fn{color:var(--fn)}
+.code .bad{color:#fff;background:var(--bad-soft);box-shadow:inset 0 -2px 0 var(--bad)}
+.code .cur{box-shadow:inset 2px 0 0 var(--acc)}
+.code .eol{display:inline-block;min-width:.6ch;border-bottom:0}
+.focus-hint{position:absolute;right:16px;top:10px;font:11px var(--sans);color:var(--dim)}
+.editor:focus .focus-hint{display:none}
+.bottom{border-top:1px solid var(--line);background:var(--panel);display:grid;grid-template-rows:32px 1fr;min-height:0}
+.btabs{display:flex;align-items:center;gap:2px;padding:0 10px;border-bottom:1px solid var(--line)}
+.btabs button{font-size:12px;padding:4px 9px;color:var(--mute);border-radius:4px}
+.btabs button.on{color:var(--ink);background:var(--panel2)}
+.btabs .stat{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--dim)}
+.bpane{overflow:auto;padding:10px 16px;min-height:0}
+.ck{display:grid;grid-template-columns:18px 1fr;gap:8px;padding:5px 0;font-size:12.8px}
+.ck .b{width:14px;height:14px;border:1px solid var(--line2);border-radius:3px;margin-top:3px;display:grid;place-items:center;font-size:10px}
+.ck.done .b{background:var(--ok);border-color:var(--ok);color:#10170f}
+.ck .q{color:var(--mute)}
+.opts{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+.opts button{border:1px solid var(--line2);border-radius:4px;padding:3px 9px;font-size:12px;color:var(--mute)}
+.opts button.right{border-color:var(--ok);color:var(--ok)}
+.opts button.wrong{border-color:var(--bad);color:var(--bad)}
+.fb{font-size:12px;color:var(--mute);margin-top:5px}
+.term{font:12px/1.7 var(--mono);color:var(--mute);white-space:pre-wrap}
+.term .p{color:var(--acc)} .term .g{color:var(--ok)} .term .r{color:var(--bad)}
+.wb-right{border-left:1px solid var(--line);background:var(--panel);overflow:auto;padding:16px 16px 20px}
+.ex-lines{font-family:var(--mono);font-size:11px;color:var(--acc)}
+.ex h3{margin:2px 0 12px;font-size:15px;font-weight:600;line-height:1.35}
+.ex .spec{border:1px dashed var(--acc-line);border-radius:6px;padding:9px 11px;margin-bottom:14px;font-size:13px}
+.ex .spec .k{color:var(--acc);margin-bottom:3px}
+.ex section{margin-bottom:13px}
+.ex section p{margin:3px 0 0;color:var(--mute);font-size:12.8px}
+.ex section p code{font-family:var(--mono);font-size:11.5px;color:var(--ink)}
+.ex .links{margin-top:6px}
+.ex .links button{font-family:var(--mono);font-size:11px;color:var(--fn);padding:0;margin-right:10px}
+.ex .links button:hover{text-decoration:underline}
+.ex .reveal{margin-top:4px}
+.toast{position:absolute;left:50%;bottom:18px;transform:translate(-50%,10px);background:#25262c;border:1px solid var(--line2);padding:8px 14px;border-radius:6px;font-size:12.5px;opacity:0;pointer-events:none;transition:.2s;z-index:9;max-width:80%}
+.toast.in{opacity:1;transform:translate(-50%,0)}
+.done-banner{display:none;margin:0 0 8px;padding:7px 10px;border-radius:5px;background:rgba(143,192,136,.12);color:var(--ok);font-size:12.5px}
+.done-banner.in{display:block}
+
+@media (max-width:1180px){
+  #s-work{grid-template-columns:1fr 270px}
+  .wb-left{display:none}
+  #s-map{grid-template-columns:1fr 260px}
+  .cols{gap:34px}
+  #s-path{grid-template-columns:1fr 270px}
+  .lesson{grid-template-columns:34px 1fr 74px}
+  .lesson .cs{display:none}
+}
+@media (max-width:760px){
+  .steps button{padding:6px 7px}.steps button span{display:none}.repo,.tag{display:none}
+  #s-work,#s-map,#s-path,#s-import{grid-template-columns:1fr}
+  .wb-right,.trace,.side{display:none}
+}
+</style>
+</head>
+<body>
+<div class="app" style="position:relative">
+  <header class="top">
+    <div class="brand">un<b>vibe</b></div>
+    <div class="repo">arxenic/habit-streak</div>
+    <nav class="steps" id="steps">
+      <button data-go="import"><span>01</span>Import</button>
+      <button data-go="map"><span>02</span>App map</button>
+      <button data-go="path"><span>03</span>Learning path</button>
+      <button data-go="work" class="on"><span>04</span>Workbench</button>
+    </nav>
+    <div class="tag">concept prototype · sample repo</div>
+  </header>
+
+  <!-- 01 IMPORT -->
+  <section class="screen" id="s-import">
+    <div class="imp-form">
+      <div>
+        <h1>Learn the app you already have</h1>
+        <p>Point it at a repo. You get a lesson plan built from your own code, in the order a developer would build it.</p>
+      </div>
+      <div class="field">
+        <label class="k">Repository</label>
+        <div class="url"><span>github.com/</span><input id="repoIn" value="arxenic/habit-streak" spellcheck="false"></div>
+        <div class="sub" style="margin-top:6px">Private repo? Connect GitHub; code stays in your workspace.</div>
+      </div>
+      <div class="field">
+        <label class="k">Where you're starting</label>
+        <div class="seg" data-seg>
+          <button>Never written code</button><button class="on">I can read some code</button><button>I write code</button>
+        </div>
+      </div>
+      <div class="field">
+        <label class="k">What you want</label>
+        <div class="seg" data-seg>
+          <button>Understand it</button><button class="on">Rebuild it by hand</button><button>Change it without breaking it</button>
+        </div>
+        <div class="sub" style="margin-top:6px">Changes the depth of explanations and how much code is hidden from you.</div>
+      </div>
+      <div><button class="btn pri" id="analyze">Analyze repo</button></div>
+    </div>
+    <div class="imp-log">
+      <div class="k">Analysis</div>
+      <div class="log" id="log"><div class="l in" style="color:var(--dim)">Waiting for a repo…</div></div>
+      <div id="stack" class="hidden">
+        <div class="k" style="margin-bottom:8px">Detected stack</div>
+        <div class="stack">
+          <div><div class="k">Frontend</div><div class="v">Next.js 14 · React</div></div>
+          <div><div class="k">Backend</div><div class="v">Route handlers</div></div>
+          <div><div class="k">Database</div><div class="v">Postgres · Prisma</div></div>
+          <div><div class="k">Auth</div><div class="v">NextAuth</div></div>
+        </div>
+        <div style="margin-top:18px"><button class="btn pri" data-go="map">Open the app map →</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 02 MAP -->
+  <section class="screen" id="s-map">
+    <div class="map" id="map">
+      <svg class="wires" id="wires"></svg>
+      <div class="cols">
+        <div class="col"><h3>Frontend <span>what the user sees</span></h3>
+          <div class="node" data-n="page"><div class="t">app/page.tsx</div><div class="d">Home screen</div></div>
+          <div class="node" data-n="form"><div class="t">HabitForm.tsx</div><div class="d">"Add habit" input + button</div></div>
+          <div class="node" data-n="list"><div class="t">HabitList.tsx</div><div class="d">Shows your habits</div></div>
+          <div class="node" data-n="badge"><div class="t">StreakBadge.tsx</div><div class="d">"Done today" button</div></div>
+        </div>
+        <div class="col"><h3>Server <span>API + logic</span></h3>
+          <div class="node" data-n="post"><div class="t">POST /api/habits</div><div class="d">Create a habit</div></div>
+          <div class="node" data-n="get"><div class="t">GET /api/habits</div><div class="d">List my habits</div></div>
+          <div class="node" data-n="chk"><div class="t">POST /api/checkins<span class="warnmark">● no auth</span></div><div class="d">Mark a day done</div></div>
+          <div class="node" data-n="auth"><div class="t">lib/auth.ts</div><div class="d">Who is signed in?</div></div>
+          <div class="node" data-n="db"><div class="t">lib/db.ts</div><div class="d">Database client</div></div>
+        </div>
+        <div class="col"><h3>Database <span>what's stored</span></h3>
+          <div class="node" data-n="tUser"><div class="t">User</div><div class="f">id · email · name</div></div>
+          <div class="node" data-n="tHabit"><div class="t">Habit</div><div class="f">id · name · userId → User</div></div>
+          <div class="node" data-n="tCheck"><div class="t">Checkin</div><div class="f">id · day · habitId → Habit</div></div>
+        </div>
+      </div>
+    </div>
+    <aside class="trace">
+      <div>
+        <div class="k" style="margin-bottom:6px">Follow a click through your app</div>
+        <div class="flows">
+          <button class="on">Add a habit</button>
+          <button disabled>Mark today done</button>
+          <button disabled>Sign in</button>
+          <button disabled>Open the home page</button>
+        </div>
+      </div>
+      <div class="tstep" id="tstep"></div>
+      <div class="tnav">
+        <button class="btn" id="tprev">←</button>
+        <button class="btn" id="tnext">Next →</button>
+        <span class="c" id="tcount"></span>
+      </div>
+      <button class="btn" id="tlearn" data-go="work" style="display:none">Learn this file →</button>
+    </aside>
+  </section>
+
+  <!-- 03 PATH -->
+  <section class="screen" id="s-path">
+    <div class="path">
+      <div class="path-head">
+        <h2>Rebuild habit-streak</h2>
+        <span class="sub">15 lessons · ordered database → server → screen</span>
+        <div class="bar"><i style="width:33%"></i></div>
+      </div>
+      <div id="chapters"></div>
+    </div>
+    <aside class="side">
+      <h3>Worth knowing</h3>
+      <div class="sub">Things your AI wrote that you should understand before you ship. Each becomes a lesson.</div>
+      <div class="flag"><div class="h"><i>security</i>Check-ins have no login check</div><div class="w">app/api/checkins/route.ts:4</div><p>Anyone can mark any habit as done by calling the URL. Lesson 4.3 has you add the same guard as /api/habits.</p></div>
+      <div class="flag"><div class="h"><i>security</i>.env is committed</div><div class="w">.gitignore</div><p>Your database password is in the repo history. Lesson 1.1 covers env files and rotating the password.</p></div>
+      <div class="flag"><div class="h"><i class="perf">perf</i>One request per habit</div><div class="w">components/HabitList.tsx:18</div><p>Each habit fetches its own check-ins. 12 habits, 13 requests. Lesson 5.4 shows the one-query version.</p></div>
+      <div class="gl">
+        <div class="k" style="margin-bottom:4px">Concepts in your code</div>
+        <div class="row"><span>async / await</span><span>14 places</span></div>
+        <div class="row"><span>Route handler</span><span>4 files</span></div>
+        <div class="row"><span>Prisma model + relation</span><span>3 models</span></div>
+        <div class="row"><span>useState / useEffect</span><span>9 places</span></div>
+        <div class="row"><span>Server vs client component</span><span>6 files</span></div>
+        <div class="row"><span>HTTP status codes</span><span>11 places</span></div>
+      </div>
+    </aside>
+  </section>
+
+  <!-- 04 WORKBENCH -->
+  <section class="screen on" id="s-work">
+    <aside class="wb-left">
+      <div class="k">Lesson 4.1</div>
+      <div style="padding:0 14px 10px;font-size:13.5px;font-weight:500">Create a habit</div>
+      <div class="lstep done"><i>✓</i>Follow the request</div>
+      <div class="lstep on" id="ls2"><i>2</i>Type route.ts</div>
+      <div class="lstep" id="ls3"><i>3</i>Checkpoint</div>
+      <div class="tree">
+        <div class="k">Your repo</div>
+        <div class="tf dir">prisma/</div>
+        <div class="tf ok" style="padding-left:26px"><span class="dot"></span>schema.prisma</div>
+        <div class="tf dir">lib/</div>
+        <div class="tf ok" style="padding-left:26px"><span class="dot"></span>db.ts</div>
+        <div class="tf ok" style="padding-left:26px"><span class="dot"></span>auth.ts</div>
+        <div class="tf dir">app/api/habits/</div>
+        <div class="tf cur" style="padding-left:26px"><span class="dot"></span>route.ts</div>
+        <div class="tf dir">app/api/checkins/</div>
+        <div class="tf warn" style="padding-left:26px"><span class="dot"></span>route.ts</div>
+        <div class="tf dir">components/</div>
+        <div class="tf" style="padding-left:26px"><span class="dot"></span>HabitForm.tsx</div>
+        <div class="tf" style="padding-left:26px"><span class="dot"></span>HabitList.tsx</div>
+        <div class="tf" style="padding-left:26px"><span class="dot"></span>StreakBadge.tsx</div>
+        <div class="tf dir">app/</div>
+        <div class="tf" style="padding-left:26px"><span class="dot"></span>layout.tsx</div>
+        <div class="tf" style="padding-left:26px"><span class="dot"></span>page.tsx</div>
+      </div>
+    </aside>
+    <div class="wb-mid">
+      <div class="edhead">
+        <div class="tab">route.ts <small>app/api/habits</small></div>
+        <div class="modes" id="modes">
+          <button data-m="copy" class="on" title="Your code is shown faintly; type over it">Copy</button>
+          <button data-m="gaps" title="Key lines are hidden">Fill gaps</button>
+          <button data-m="recall" title="Everything hidden; write it from the spec">Recall</button>
+        </div>
+        <button class="icon" id="reset" title="Start the file again">Reset</button>
+      </div>
+      <div class="editor" id="ed" tabindex="0" aria-label="Code editor: type the code">
+        <div class="focus-hint">click here and start typing</div>
+        <div id="code"></div>
+      </div>
+      <div class="bottom">
+        <div class="btabs">
+          <button class="on" data-b="ck">Checkpoint</button>
+          <button data-b="term">Terminal</button>
+          <span class="stat" id="stat"></span>
+        </div>
+        <div class="bpane" id="b-ck">
+          <div class="done-banner" id="doneBanner">route.ts matches your repo, character for character.</div>
+          <div class="ck" id="ck1"><span class="b"></span><div>Type <span class="mono">route.ts</span> <span class="q" id="ck1q">— 0%</span></div></div>
+          <div class="ck" id="ck2"><span class="b"></span><div>
+            <div>Someone calls this URL without being signed in. What do they get back?</div>
+            <div class="opts" data-q="2"><button data-a="0">201 and a new habit</button><button data-a="1" data-right>401 Unauthorized</button><button data-a="0">The app crashes</button></div>
+            <div class="fb" id="fb2"></div></div></div>
+          <div class="ck" id="ck3"><span class="b"></span><div>
+            <div>Your form already blocks empty names. Why does the server check again on line 12?</div>
+            <div class="opts" data-q="3"><button data-a="0">It doesn't need to</button><button data-a="1" data-right>Anyone can call the URL directly, skipping the form</button><button data-a="0">Prisma requires it</button></div>
+            <div class="fb" id="fb3"></div></div></div>
+        </div>
+        <div class="bpane hidden" id="b-term"><div class="term" id="term"><span class="p">$</span> npm run dev
+  ▲ Next.js 14.2 — Local: http://localhost:3000
+<span style="color:var(--dim)">Finish typing route.ts, then run it here.</span>
+</div><button class="btn" id="run" disabled style="margin-top:8px">Send test requests</button></div>
+      </div>
+    </div>
+    <aside class="wb-right">
+      <div class="ex" id="ex"></div>
+    </aside>
+  </section>
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+(() => {
+/* ---------- navigation ---------- */
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+function go(name){
+  $$('.screen').forEach(s => s.classList.toggle('on', s.id === 's-' + name));
+  $$('#steps button').forEach(b => b.classList.toggle('on', b.dataset.go === name));
+  if (name === 'map') requestAnimationFrame(drawWires);
+  if (name === 'work') setTimeout(() => $('#ed').focus(), 30);
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); });
+$$('[data-seg]').forEach(seg => seg.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  seg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+}));
+let toastT;
+function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('in'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('in'), 2600); }
+
+/* ---------- 01 import ---------- */
+const LOG = [
+  ['Cloning <b>arxenic/habit-streak</b>…', ''],
+  ['47 files · 2,318 lines of code', ''],
+  ['Next.js App Router, Prisma + Postgres, NextAuth', 'ok'],
+  ['Database: 3 models — User, Habit, Checkin', ''],
+  ['Server: 4 route handlers, 2 shared modules', ''],
+  ['Frontend: 2 pages, 3 components', ''],
+  ['Traced 4 user flows from button to database', ''],
+  ['Ordered 15 lessons by dependency (data → server → screen)', 'ok'],
+  ['3 things worth knowing before you ship', 'warn'],
+];
+$('#analyze').addEventListener('click', () => {
+  const log = $('#log'); log.innerHTML = ''; $('#stack').classList.add('hidden');
+  LOG.forEach(([t, c], i) => setTimeout(() => {
+    const d = document.createElement('div'); d.className = 'l ' + c; d.innerHTML = (c === 'ok' ? '✓ ' : c === 'warn' ? '! ' : '· ') + t;
+    log.appendChild(d); requestAnimationFrame(() => d.classList.add('in'));
+    if (i === LOG.length - 1) setTimeout(() => $('#stack').classList.remove('hidden'), 300);
+  }, 260 * i));
+});
+
+/* ---------- 02 map ---------- */
+const EDGES = [['page','form'],['page','list'],['list','badge'],['form','post'],['list','get'],['badge','chk'],
+  ['post','auth'],['get','auth'],['post','db'],['get','db'],['chk','db'],['db','tHabit'],['db','tCheck'],['tHabit','tUser'],['tCheck','tHabit']];
+const TRACE = [
+  {nodes:['form'], edges:[], t:'You click "Add"', p:'<code>HabitForm.tsx</code> runs <code>onSubmit</code>, which calls <code>fetch("/api/habits", {method:"POST", body})</code> with the name you typed.'},
+  {nodes:['post'], edges:['form>post'], t:'The request hits a route', p:'Next.js maps the URL to the file <code>app/api/habits/route.ts</code> and runs its exported <code>POST</code> function.'},
+  {nodes:['auth'], edges:['post>auth'], t:'Who is asking?', p:'<code>getSession()</code> reads the login cookie. No cookie → the route answers <code>401</code> and stops here.'},
+  {nodes:['db'], edges:['post>db'], t:'Talk to the database', p:'<code>prisma.habit.create()</code> builds the SQL. You never write SQL yourself — but lesson 2.2 shows what it generates.'},
+  {nodes:['tHabit','tUser'], edges:['db>tHabit','tHabit>tUser'], t:'A row is saved', p:'A new <code>Habit</code> row is inserted with <code>userId</code> pointing at your <code>User</code> row.'},
+  {nodes:['list','get'], edges:['list>get','get>db'], t:'The screen updates', p:'The route replies <code>201</code>. <code>HabitList.tsx</code> sees it worked and re-fetches <code>GET /api/habits</code>.'},
+];
+let ti = 0;
+function nodeEl(id){ return document.querySelector(`.node[data-n="${id}"]`); }
+function drawWires(){
+  const map = $('#map'), svg = $('#wires'); if (!map.offsetParent) return;
+  const mr = map.getBoundingClientRect(), sl = map.scrollLeft, st = map.scrollTop;
+  svg.setAttribute('width', map.scrollWidth); svg.setAttribute('height', map.scrollHeight);
+  const step = TRACE[ti], seen = new Set(), now = new Set(step.edges);
+  if (map.classList.contains('tracing')) TRACE.slice(0, ti).forEach(s => s.edges.forEach(e => seen.add(e)));
+  svg.innerHTML = EDGES.map(([a, b]) => {
+    const A = nodeEl(a).getBoundingClientRect(), B = nodeEl(b).getBoundingClientRect();
+    const ay = A.top + A.height/2 - mr.top + st, by = B.top + B.height/2 - mr.top + st;
+    let d;
+    if (Math.abs(A.left - B.left) < 4) { // same column: loop out to the right
+      const x = A.right - mr.left + sl, bend = 26;
+      d = `M${x} ${ay} C${x+bend} ${ay} ${x+bend} ${by} ${x} ${by}`;
+    } else {
+      const x1 = A.right - mr.left + sl, x2 = B.left - mr.left + sl, mx = (x1 + x2) / 2;
+      d = `M${x1} ${ay} C${mx} ${ay} ${mx} ${by} ${x2} ${by}`;
+    }
+    const key = a + '>' + b, on = map.classList.contains('tracing');
+    return `<path d="${d}" class="${on && now.has(key) ? 'now' : on && seen.has(key) ? 'seen' : ''}"/>`;
+  }).join('');
+}
+function showTrace(){
+  const map = $('#map'); map.classList.add('tracing');
+  const s = TRACE[ti];
+  $$('.node').forEach(n => { n.classList.remove('now', 'seen'); });
+  TRACE.slice(0, ti).forEach(p => p.nodes.forEach(id => nodeEl(id).classList.add('seen')));
+  s.nodes.forEach(id => nodeEl(id).classList.add('now'));
+  $('#tstep').innerHTML = `<div class="n">STEP ${ti+1}</div><h4>${s.t}</h4><p>${s.p}</p>`;
+  $('#tcount').textContent = `${ti+1} / ${TRACE.length}`;
+  $('#tprev').disabled = ti === 0;
+  $('#tnext').textContent = ti === TRACE.length - 1 ? 'Restart' : 'Next →';
+  $('#tlearn').style.display = ti === 1 ? 'block' : 'none';
+  drawWires();
+}
+$('#tnext').onclick = () => { ti = (ti + 1) % TRACE.length; showTrace(); };
+$('#tprev').onclick = () => { if (ti) { ti--; showTrace(); } };
+window.addEventListener('resize', drawWires);
+$('#map').addEventListener('scroll', drawWires);
+showTrace();
+
+/* ---------- 03 path ---------- */
+const CH = [
+  ['1', 'Run it on your machine', [['1.1','Install, scripts and env files','package.json · .env.example',['npm','env vars'],'done']]],
+  ['2', 'Database', [['2.1','Your data model','prisma/schema.prisma',['model','relation','migration'],'done'],['2.2','The database client','lib/db.ts',['singleton','import'],'done']]],
+  ['3', 'Auth', [['3.1','Sessions: who is signed in','lib/auth.ts',['cookie','session'],'done'],['3.2','Protecting pages','middleware.ts',['middleware','redirect'],'done']]],
+  ['4', 'API routes', [['4.1','Create a habit','app/api/habits/route.ts · POST',['route handler','status codes','validation'],'cur'],['4.2','List your habits','app/api/habits/route.ts · GET',['query','filter by user'],''],['4.3','Check in + fix the missing guard','app/api/checkins/route.ts',['auth guard','upsert'],'']]],
+  ['5', 'Frontend', [['5.1','Root layout','app/layout.tsx',['server component'],''],['5.2','Home page','app/page.tsx',['data loading'],''],['5.3','The add-habit form','components/HabitForm.tsx',['useState','fetch','events'],''],['5.4','The habit list','components/HabitList.tsx',['useEffect','map / key'],''],['5.5','Streak badge','components/StreakBadge.tsx',['props','derived state'],'']]],
+  ['6', 'Ship it', [['6.1','Deploy and set env vars','vercel.json',['build','secrets'],'']]],
+];
+$('#chapters').innerHTML = CH.map(([n, t, ls]) => `<div class="chap"><h3><span>${n}</span>${t}</h3>` + ls.map(([num, ti, fi, cs, st]) =>
+  `<div class="lesson ${st}"><span class="num">${num}</span><div><div class="ti">${ti}</div><div class="fi">${fi}</div></div>
+   <div class="cs">${cs.map(c => `<span class="chip">${c}</span>`).join('')}</div>
+   <div class="st">${st === 'done' ? '✓ done' : st === 'cur' ? `<button class="btn pri" data-go="work" style="padding:4px 10px;font-size:12px">Continue</button>` : 'locked'}</div></div>`).join('') + '</div>').join('');
+
+/* ---------- 04 workbench: ghost typing ---------- */
+const TARGET = [
+'import { NextResponse } from "next/server";',
+'import { prisma } from "@/lib/db";',
+'import { getSession } from "@/lib/auth";',
+'',
+'export async function POST(req: Request) {',
+'  const session = await getSession();',
+'  if (!session) {',
+'    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });',
+'  }',
+'',
+'  const { name } = await req.json();',
+'  if (!name || name.length > 60) {',
+'    return NextResponse.json({ error: "Invalid name" }, { status: 400 });',
+'  }',
+'',
+'  const habit = await prisma.habit.create({',
+'    data: { name, userId: session.user.id },',
+'  });',
+'',
+'  return NextResponse.json(habit, { status: 201 });',
+'}'].join('\n');
+
+const EX = [
+  {r:[1,1], t:'Import the response helper', spec:'Import NextResponse from "next/server".',
+   what:'<code>NextResponse</code> is how a Next.js route builds its reply: a status code plus a JSON body.',
+   why:'Every route has to answer the browser. This file answers in three places: lines 8, 13 and 20.',
+   rm:'Those three lines fail with <code>NextResponse is not defined</code>.', links:[]},
+  {r:[2,2], t:'Import your database client', spec:'Import prisma from "@/lib/db".',
+   what:'<code>prisma</code> is the client you built in lesson 2.2. <code>@/</code> means "from the project root".',
+   why:'This route saves a habit, so it needs the database.', rm:'Line 16 has nothing to call.', links:['lib/db.ts','2.2']},
+  {r:[3,3], t:'Import the session reader', spec:'Import getSession from "@/lib/auth".',
+   what:'<code>getSession()</code> reads the login cookie and returns the signed-in user, or <code>null</code>.',
+   why:'A habit belongs to a user, so the route needs to know who is asking.', rm:'Line 6 breaks.', links:['lib/auth.ts','3.1']},
+  {r:[5,5], t:'The route handler', spec:'Export an async function named POST that takes req: Request.',
+   what:'The file path is the URL: <code>app/api/habits/route.ts</code> → <code>/api/habits</code>. Exporting a function called <code>POST</code> makes it run for POST requests.',
+   why:'<code>HabitForm.tsx</code> sends a POST here when you click Add.', rm:'The URL answers <code>405 Method Not Allowed</code>.', links:['HabitForm.tsx','App map step 2']},
+  {r:[6,9], t:'Stop anyone who is not signed in', spec:'Get the session. If there is none, return { error: "Unauthorized" } with status 401.',
+   what:'Ask who is signed in. If nobody is, reply <code>401 Unauthorized</code> and stop.',
+   why:'Without this, anyone on the internet could create habits. Your AI wrote this guard here, but not in <code>/api/checkins</code>.',
+   rm:'Signed-out requests reach line 17 and crash on <code>session.user</code>.', links:['Worth knowing: check-ins']},
+  {r:[11,11], t:'Read what the browser sent', spec:'Read the JSON body and take name out of it.',
+   what:'Parses the request body and pulls out <code>name</code>. It is the <code>JSON.stringify({ name })</code> from <code>HabitForm.tsx</code>.',
+   why:'The habit name comes from what the user typed.', rm:'<code>name</code> is undefined, so line 12 rejects every request.', links:['HabitForm.tsx']},
+  {r:[12,14], t:'Never trust the browser', spec:'If name is empty or longer than 60 characters, return { error: "Invalid name" } with status 400.',
+   what:'Rejects empty names and names over 60 characters with <code>400 Bad Request</code>.',
+   why:'Your form checks this too, but anyone can call the URL directly with curl and skip the form.', rm:'Empty or 10,000-character habits end up in your database.', links:[]},
+  {r:[16,18], t:'Save the habit', spec:'Create a habit with this name, owned by session.user.id, and keep the result in habit.',
+   what:'Inserts one row into the <code>Habit</code> table. Prisma turns it into <code>INSERT INTO "Habit" (name, "userId") VALUES (…)</code>.',
+   why:'<code>userId: session.user.id</code> ties the habit to whoever is signed in. That is the <code>Habit → User</code> relation from your schema.',
+   rm:'Nothing is saved. The form looks like it worked, and the list stays empty.', links:['schema.prisma','2.1']},
+  {r:[20,21], t:'Answer with the new habit', spec:'Return the habit as JSON with status 201.',
+   what:'Sends the created habit back with <code>201 Created</code>.',
+   why:'<code>HabitList.tsx</code> checks <code>res.ok</code> and re-fetches when this comes back.', rm:'The browser waits until it times out.', links:['HabitList.tsx']},
+];
+
+// token colouring for correctly typed text
+const TOK = new Array(TARGET.length).fill('');
+const paint = (re, cls) => { let m; re.lastIndex = 0; while ((m = re.exec(TARGET))) for (let i = m.index; i < m.index + m[0].length; i++) if (!TOK[i]) TOK[i] = cls; };
+paint(/"[^"\n]*"/g, 'str');
+paint(/\b(import|from|export|async|function|const|await|if|return)\b/g, 'kw');
+paint(/\b\d+\b/g, 'num');
+paint(/\b(POST|getSession|json|create|NextResponse)\b/g, 'fn');
+
+const LINES = TARGET.split('\n');
+const LINE_START = []; { let p = 0; LINES.forEach(l => { LINE_START.push(p); p += l.length + 1; }); }
+const GAP_LINES = new Set([6, 7, 11, 12, 16, 17]); // 1-based
+let typed = '', mode = 'copy', inspect = null, keys = 0, misses = 0, revealed = new Set(), done = false;
+
+const esc = c => c === '<' ? '&lt;' : c === '>' ? '&gt;' : c === '&' ? '&amp;' : c;
+const lineOf = pos => { let l = 0; while (l + 1 < LINE_START.length && LINE_START[l + 1] <= pos) l++; return l + 1; };
+const hiddenLine = n => !revealed.has(n) && (mode === 'recall' || (mode === 'gaps' && GAP_LINES.has(n)));
+function firstErr(){ for (let i = 0; i < typed.length; i++) if (typed[i] !== TARGET[i]) return i; return -1; }
+
+function render(){
+  const cur = typed.length, curLine = lineOf(Math.min(cur, TARGET.length - 1));
+  let html = '';
+  LINES.forEach((ln, li) => {
+    const n = li + 1, start = LINE_START[li], hid = hiddenLine(n);
+    let row = '';
+    const slots = ln.length + (start + ln.length < TARGET.length ? 1 : 0); // include '\n' slot
+    for (let c = 0; c < Math.max(slots, 1); c++) {
+      const i = start + c, ch = TARGET[i] ?? '', isNL = ch === '\n' || i >= TARGET.length;
+      let cls, txt;
+      if (i < typed.length) {
+        const t = typed[i];
+        if (t === ch) { cls = 'ok ' + TOK[i]; txt = isNL ? '' : esc(ch); }
+        else { cls = 'bad'; txt = t === '\n' ? '↵' : t === ' ' ? '·' : esc(t); }
+      } else {
+        cls = ch === ' ' ? 'sp' : hid ? 'hid' : 'gh'; txt = isNL ? '' : esc(ch);
+      }
+      if (i === cur) cls += ' cur';
+      if (isNL || txt === '') { cls += ' eol'; txt = txt || ''; }
+      row += `<span class="${cls}">${txt}</span>`;
+    }
+    if (cur === TARGET.length && li === LINES.length - 1) row += '<span class="cur eol"></span>';
+    html += `<div class="ln${n === curLine ? ' active' : ''}${inspect === n ? ' insp' : ''}" data-line="${n}"><span class="no">${n}</span><span class="code">${row}</span></div>`;
+  });
+  $('#code').innerHTML = html;
+  const correct = Math.max(0, firstErr() === -1 ? typed.length : firstErr());
+  const pct = Math.round(100 * correct / TARGET.length);
+  const acc = keys ? Math.round(100 * (keys - misses) / keys) : 100;
+  $('#stat').textContent = `${correct}/${TARGET.length} chars · ${acc}% accuracy · mode: ${mode}`;
+  $('#ck1q').textContent = `— ${pct}%`;
+  renderEx(inspect ?? curLine);
+  const curEl = $('#code .cur'); if (curEl) { const ed = $('#ed'), r = curEl.getBoundingClientRect(), er = ed.getBoundingClientRect();
+    if (r.bottom > er.bottom - 30) ed.scrollTop += r.bottom - er.bottom + 60; if (r.top < er.top + 10) ed.scrollTop -= er.top - r.top + 40; }
+  if (!done && typed === TARGET) complete();
+}
+
+function blockFor(n){ let b = EX[0]; for (const e of EX) if (e.r[0] <= n) b = e; return b; }
+function renderEx(n){
+  const e = blockFor(n), hidNow = hiddenLine(n);
+  const range = e.r[0] === e.r[1] ? `line ${e.r[0]}` : `lines ${e.r[0]}–${e.r[1]}`;
+  const showSpec = mode !== 'copy';
+  $('#ex').innerHTML = `<div class="ex-lines">${range}</div><h3>${e.t}</h3>
+    ${showSpec ? `<div class="spec"><div class="k">Write this</div>${e.spec}${hidNow ? `<div class="reveal"><button class="icon" id="peek" style="padding:2px 0;color:var(--acc)">Show me line ${n}</button></div>` : ''}</div>` : ''}
+    <section><div class="k">What it does</div><p>${e.what}</p></section>
+    <section><div class="k">Why it's here</div><p>${e.why}</p></section>
+    <section><div class="k">If you delete it</div><p>${e.rm}</p></section>
+    ${e.links.length ? `<section><div class="k">Connected to</div><div class="links">${e.links.map(l => `<button data-link="${l}">${l}</button>`).join('')}</div></section>` : ''}`;
+  const pk = $('#peek'); if (pk) pk.onclick = () => { revealed.add(n); render(); $('#ed').focus(); };
+}
+$('#ex').addEventListener('click', e => {
+  const l = e.target.closest('[data-link]'); if (!l) return;
+  const v = l.dataset.link;
+  if (v.startsWith('App map')) { ti = 1; go('map'); showTrace(); }
+  else if (v.startsWith('Worth')) go('path');
+  else toast(`Would open ${v} side by side (read-only, already learned).`);
+});
+
+function put(ch){
+  if (typed.length >= TARGET.length) return;
+  const fe = firstErr();
+  if (fe !== -1 && typed.length - fe >= 6) { toast('Fix the red characters first (Backspace).'); return; }
+  keys++; if (ch !== TARGET[typed.length]) misses++;
+  typed += ch;
+}
+function enter(){
+  if (typed.length >= TARGET.length) return;
+  const right = TARGET[typed.length] === '\n' && firstErr() === -1;
+  put('\n');
+  if (right) while (TARGET[typed.length] === ' ') typed += ' ';
+}
+function back(){
+  const m = typed.match(/\n( +)$/);
+  if (m && firstErr() === -1) typed = typed.slice(0, -m[0].length);
+  else typed = typed.slice(0, -1);
+}
+const ed = $('#ed');
+ed.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'Backspace') { e.preventDefault(); back(); }
+  else if (e.key === 'Enter') { e.preventDefault(); enter(); }
+  else if (e.key === 'Tab') { e.preventDefault(); if (firstErr() === -1 && TARGET[typed.length] === ' ') while (TARGET[typed.length] === ' ') typed += ' '; else put(' '); }
+  else if (e.key.length === 1) { e.preventDefault(); put(e.key); }
+  else return;
+  inspect = null; render();
+});
+ed.addEventListener('paste', e => { e.preventDefault(); toast('Paste is off here. Typing it is how it sticks.'); });
+ed.addEventListener('click', e => {
+  const ln = e.target.closest('.ln'); if (!ln) return;
+  const n = +ln.dataset.line; inspect = n === lineOf(typed.length) ? null : n; render();
+});
+$('#modes').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  mode = b.dataset.m; revealed.clear();
+  $$('#modes button').forEach(x => x.classList.toggle('on', x === b));
+  render(); ed.focus();
+});
+const TERM0 = $('#term').innerHTML;
+$('#reset').onclick = () => { typed = ''; keys = misses = 0; done = false; revealed.clear(); inspect = null;
+  $$('.ck').forEach(c => { c.classList.remove('done'); c.querySelector('.b').textContent = ''; });
+  $$('.opts button').forEach(b => b.classList.remove('right', 'wrong')); $$('.fb').forEach(f => f.textContent = '');
+  $('#ls2').className = 'lstep on'; $('#ls2 i').textContent = '2'; $('#ls3').className = 'lstep';
+  $('#term').innerHTML = TERM0; $('#doneBanner').classList.remove('in'); $('#run').disabled = true; render(); ed.focus(); };
+
+function complete(){
+  done = true;
+  $('#ck1').classList.add('done'); $('#ck1 .b').textContent = '✓';
+  $('#doneBanner').classList.add('in'); $('#run').disabled = false;
+  $('#ls2').className = 'lstep done'; $('#ls2 i').textContent = '✓'; $('#ls3').className = 'lstep on';
+  toast('File complete. Answer the checkpoint, then run it.');
+}
+
+/* checkpoint questions */
+$$('.opts').forEach(o => o.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const q = o.dataset.q, right = b.hasAttribute('data-right');
+  o.querySelectorAll('button').forEach(x => x.classList.remove('right', 'wrong'));
+  b.classList.add(right ? 'right' : 'wrong');
+  $('#fb' + q).textContent = right
+    ? (q === '2' ? 'Right. Lines 6–9 return before anything touches the database.' : 'Right. The form is a convenience; the server is the real gate.')
+    : (q === '2' ? 'Not quite. Look at what happens on line 7 when session is null.' : 'Not quite. Who else can send a POST to /api/habits?');
+  if (right) { $('#ck' + q).classList.add('done'); $('#ck' + q + ' .b').textContent = '✓'; }
+}));
+$$('.btabs button').forEach(b => b.onclick = () => {
+  $$('.btabs button').forEach(x => x.classList.toggle('on', x === b));
+  $('#b-ck').classList.toggle('hidden', b.dataset.b !== 'ck'); $('#b-term').classList.toggle('hidden', b.dataset.b !== 'term');
+});
+$('#run').onclick = () => {
+  $('#term').innerHTML += `
+<span class="p">$</span> curl -X POST localhost:3000/api/habits -d '{"name":"Read 10 pages"}'
+<span class="r">401</span> {"error":"Unauthorized"}          <span style="color:var(--dim)">← not signed in: lines 6–9</span>
+<span class="p">$</span> curl -X POST … --cookie session=… -d '{"name":""}'
+<span class="r">400</span> {"error":"Invalid name"}          <span style="color:var(--dim)">← lines 12–14</span>
+<span class="p">$</span> curl -X POST … --cookie session=… -d '{"name":"Read 10 pages"}'
+<span class="g">201</span> {"id":"clx8…","name":"Read 10 pages","userId":"u_19"}
+<span class="g">✓ your route behaves exactly like the one in your repo</span>
+`;
+  $('#run').disabled = true;
+};
+
+render();
+})();
+</script>
+</body>
+</html>

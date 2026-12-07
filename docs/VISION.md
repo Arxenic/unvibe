@@ -1,0 +1,46 @@
+# Unvibe: vision (draft, 2026-12-07)
+
+> Working name. Concept stage; nothing here is built except the clickable prototype in `concept/prototype.html`.
+
+## The problem
+
+People ship apps that an AI wrote. The app works, but they can't explain it, fix it, or safely change it. Generic courses teach a todo app they don't care about. Their own codebase is the curriculum they actually need.
+
+## The idea
+
+Paste a repo URL and Unvibe turns *that repo* into a step-by-step course. The user rebuilds their own app by hand inside an editor that looks like VS Code, in the order a developer would have built it, with every line explained.
+
+## Core loop
+
+1. **Import**: GitHub URL (or connect GitHub for private repos). Pick a starting level and a goal: understand it, rebuild it by hand, or change it without breaking it.
+2. **Analyze**: detect the stack, map files into layers (database, server, frontend), trace user flows, find risky code.
+3. **App map**: one picture of the whole app: what the user sees, what the server does, what's stored. Click a flow ("Add a habit") and watch the request travel button → fetch → route → auth → DB → back to the screen.
+4. **Learning path**: lessons ordered by *dependency*, not by folder: setup → database schema → DB client → auth → API routes → pages → components → deploy. Each lesson covers one file or one slice of a file.
+5. **Workbench**: the VS-Code-like editor where the learning happens (below).
+6. **Checkpoint**: the file has to match the repo, there are 1–2 "why" questions from the user's own code, and then the code runs against real requests.
+
+## Workbench features
+
+- **Ghost typing**: the user's real code is shown faintly and they type over it. Paste is off. Mistakes show in red right away.
+- **Three modes** that hide more each time:
+  - *Copy*: all of the code is visible as ghost text.
+  - *Fill gaps*: the important lines are hidden, and the user writes them from a plain-English spec.
+  - *Recall*: everything is hidden, and the user rebuilds the file from the spec alone.
+- **Line explanations**: for the current line, the panel shows *what it does*, *why it's here*, *what breaks if you delete it*, and *what it connects to*. The "Connected to" links jump to the other file or to the app map.
+- **Run it**: a sandboxed terminal (WebContainers for JS stacks) sends real requests to the code the user just typed.
+- **Break-it challenges** (later): Unvibe removes a line or adds a bug, and the user finds it.
+
+## Things that make it more than a typing tutor
+
+- **Worth knowing**: findings from the user's own repo (missing auth checks, committed `.env`, N+1 queries) each become a lesson where the user fixes them.
+- **Concept glossary from their code**: lists only the concepts that actually appear in the repo, with every place each one is used.
+- **Re-sync**: after the user vibe-codes more, Unvibe makes lessons only for the diff.
+- **Flow tracing** as a first-class view: most vibe coders don't know how a click becomes a database row, and that is the main thing to understand.
+
+## Open questions
+
+- **Platform**: web app or desktop (like Hestia)? Web plus WebContainers is the simplest way to run user code.
+- **First stack to support**: probably Next.js + Prisma/Supabase, since that is the most common vibe-coded stack. Others come later.
+- **Analysis engine**: static parsing (tree-sitter) for structure plus an LLM for explanations, with explanations cached per file hash.
+- **Private code**: where repos are cloned, how long they're kept, and whether they are used to train anything (answer: no).
+- **Pricing**: per repo or per month.
