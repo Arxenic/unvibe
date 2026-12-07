@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { DIRS, loadSettings, readJSON, writeJSON } from './config.js';
-import { callClaude, callCodex, codexLimitsSnapshot, probeClaude } from './providers.js';
+import { callClaude, callCodex, callOpencode, codexLimitsSnapshot, probeClaude } from './providers.js';
 import { repoDigest, readLines } from './scan.js';
 import * as usage from './usage.js';
 
@@ -74,13 +74,18 @@ export const loadMeta = (id) => readJSON(path.join(projectDir(id), 'meta.json'))
 export const loadInventory = (id) => readJSON(path.join(projectDir(id), 'inventory.json'));
 export const loadAnalysis = (id) => readJSON(path.join(projectDir(id), 'analysis.json'));
 
+export const WHO = { claude: 'Claude', codex: 'ChatGPT', opencode: 'the free model' };
+
 async function readLimits(provider, settings) {
   if (provider === 'codex') return codexLimitsSnapshot();
+  if (provider === 'opencode') return null; // free models: no plan limit to read
   return probeClaude(settings);
 }
 
 async function callAI(provider, settings, opts) {
-  return provider === 'codex' ? callCodex(settings, opts) : callClaude(settings, opts);
+  if (provider === 'codex') return callCodex(settings, opts);
+  if (provider === 'opencode') return callOpencode(settings, opts);
+  return callClaude(settings, opts);
 }
 
 // --------------- estimate helpers ---------------
@@ -97,6 +102,7 @@ export function lessonCalls(chars) {
 }
 
 function guardCap(provider, est, settings) {
+  if (est.free) return null;
   const now = usage.snapshot(provider);
   if (now?.weekly != null && now.weekly + est.weekly > settings.weeklyCap) {
     return `This would take your weekly limit from ${now.weekly}% to about ${Math.round(now.weekly + est.weekly)}%, past your ${settings.weeklyCap}% cap. Raise the cap in Settings or pick a smaller scope.`;
@@ -112,31 +118,39 @@ export function startAnalysis(id, { provider, scope = 'all', force = false }) {
   const est = usage.estimate(provider, plan.calls);
   const blocked = force ? null : guardCap(provider, est, settings);
   if (blocked) return { error: blocked };
-  const who = provider === 'codex' ? 'ChatGPT' : 'Claude';
-  const job = newJob('analysis', id, [`Checking your ${who} limit`, 'Reading the repo', `${who} is mapping your app and planning lessons`, 'Checking the plan against your files', 'Measuring what it used']);
+  const who = WHO[provider] || provider;
+  const job = newJob('analysis', id, [provider === 'opencode' ? 'Free model: no plan limit to check' : `Checking your ${who} limit`, 'Reading the repo', `${who[0].toUpperCase() + who.slice(1)} is mapping your app and planning lessons`, 'Checking the plan against your files', provider === 'opencode' ? 'Done (free, nothing counted against a plan)' : 'Measuring what it used']);
   (async () => {
     try {
       step(job, 0);
       const before = await readLimits(provider, settings);
       usage.setSnapshot(provider, before);
-      step(job, 0, 'done', before?.weekly != null ? `weekly ${before.weekly}% used` : 'limit not reported');
+      step(job, 0, 'done', provider === 'opencode' ? '' : before?.weekly != null ? `weekly ${before.weekly}% used` : 'limit not reported');
       step(job, 1); step(job, 1, 'done', `${Math.round(plan.digest.length / 1000)}k characters`);
       step(job, 2);
-      const model = provider === 'codex' ? settings.codexModel || undefined : settings.claudeModels.analysis;
+      const model = provider === 'codex' ? settings.codexModel || undefined : provider === 'opencode' ? undefined : settings.claudeModels.analysis;
       const r = await callAI(provider, settings, {
         system: ANALYSIS_SYSTEM + '\n' + (LEVEL_TEXT[settings.level] || ''),
         prompt: plan.digest, schema: ANALYSIS_SCHEMA, model, effort: provider === 'codex' ? 'medium' : 'medium',
+        onModel: (m) => { job.steps[2].note = `using ${m}`; },
       });
       usage.record({ provider, model, task: 'analysis', projectId: id, usage: r.usage });
       if (!r.ok || !r.data) throw new Error(r.error || 'The AI answer was not valid JSON.');
       step(job, 2, 'done');
       step(job, 3);
       const analysis = cleanAnalysis(id, r.data);
-      analysis.provider = provider; analysis.model = model || 'default'; analysis.scope = scope; analysis.createdAt = new Date().toISOString();
+      analysis.provider = provider; analysis.model = r.usage?.model || model || 'default'; analysis.scope = scope; analysis.createdAt = new Date().toISOString();
       step(job, 3, 'done', `${analysis.lessons.length} lessons, ${analysis.flows.length} flows`);
       step(job, 4);
       let after = r.usage?.limits;
       if (provider === 'claude') after = await readLimits(provider, settings) || after;
+      if (provider === 'opencode') {
+        analysis.used = { free: true };
+        writeJSON(path.join(projectDir(id), 'analysis.json'), analysis);
+        step(job, 4, 'done', `${r.usage?.model || 'free model'}`);
+        job.status = 'done';
+        return;
+      }
       usage.setSnapshot(provider, after);
       const delta = usage.calibrate(provider, before, after, r.usage?.units);
       analysis.used = { estimateWeekly: est.weekly, actualWeekly: delta?.weekly ?? null, before: before?.weekly ?? null, after: after?.weekly ?? null };
@@ -241,8 +255,8 @@ export function startLesson(id, lessonId, { provider, force = false } = {}) {
   const est = usage.estimate(provider, lessonCalls(numbered.length));
   const blocked = force ? null : guardCap(provider, est, settings);
   if (blocked) return { error: blocked };
-  const who = provider === 'codex' ? 'ChatGPT' : 'Claude';
-  const job = newJob('lesson', id, [`${who} is explaining ${src.lesson.path.split('/').pop()}`, 'Checking the explanation against the code']);
+  const who = WHO[provider] || provider;
+  const job = newJob('lesson', id, [`${who[0].toUpperCase() + who.slice(1)} is explaining ${src.lesson.path.split('/').pop()}`, 'Checking the explanation against the code']);
   (async () => {
     try {
       step(job, 0);
@@ -250,8 +264,8 @@ export function startLesson(id, lessonId, { provider, force = false } = {}) {
       const prompt = `App: ${an.summary}\nStack: ${JSON.stringify(an.stack)}\nFlows through this file:\n${flows || '(none)'}\n` +
         `Other files in the app: ${Object.values(an.layers).flat().map((f) => f.path).slice(0, 80).join(', ')}\n\n` +
         `Lesson: ${src.lesson.title}. Goal: ${src.lesson.goal}\nFile: ${src.lesson.path} (lines ${src.lesson.startLine}-${src.lesson.startLine + src.lines.length - 1} of ${src.totalLines})\n\n${numbered}`;
-      const model = provider === 'codex' ? settings.codexModel || undefined : settings.claudeModels.lesson;
-      const r = await callAI(provider, settings, { system: LESSON_SYSTEM + '\n' + (LEVEL_TEXT[settings.level] || ''), prompt, schema: LESSON_SCHEMA, model, effort: 'low' });
+      const model = provider === 'codex' ? settings.codexModel || undefined : provider === 'opencode' ? undefined : settings.claudeModels.lesson;
+      const r = await callAI(provider, settings, { system: LESSON_SYSTEM + '\n' + (LEVEL_TEXT[settings.level] || ''), prompt, schema: LESSON_SCHEMA, model, effort: 'low', onModel: (m) => { job.steps[0].note = `using ${m}`; } });
       usage.record({ provider, model, task: 'lesson', projectId: id, usage: r.usage });
       if (r.usage?.limits) usage.setSnapshot(provider, r.usage.limits);
       if (!r.ok || !r.data) throw new Error(r.error || 'The AI answer was not valid JSON.');
@@ -263,7 +277,7 @@ export function startLesson(id, lessonId, { provider, force = false } = {}) {
         .filter((b) => b.startLine <= last && b.endLine >= first).sort((x, y) => x.startLine - y.startLine);
       const gapLines = [...new Set((d.gapLines || []).filter((n) => n >= first && n <= last && src.lines[n - first].trim().length > 2))];
       const quiz = (d.quiz || []).filter((q) => q.options?.length >= 2 && q.answer >= 0 && q.answer < q.options.length).slice(0, 3);
-      writeJSON(lessonFile(id, lessonId), { overview: d.overview, blocks, gapLines, quiz, provider, model: model || 'default', createdAt: new Date().toISOString(), estimateWeekly: est.weekly });
+      writeJSON(lessonFile(id, lessonId), { overview: d.overview, blocks, gapLines, quiz, provider, model: r.usage?.model || model || 'default', createdAt: new Date().toISOString(), estimateWeekly: est.weekly });
       step(job, 1, 'done', `${blocks.length} explained blocks`);
       job.status = 'done';
     } catch (e) {

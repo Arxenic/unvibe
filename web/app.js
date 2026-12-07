@@ -5,7 +5,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const view = $('#view');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const NAME = { claude: 'Claude', codex: 'ChatGPT' };
+const NAME = { claude: 'Claude', codex: 'ChatGPT', opencode: 'Free AI' };
 const LANG_COLORS = ['#f0a541', '#82b8e8', '#a9cf86', '#d7a0e0', '#e46b5e', '#8fc0b8', '#c9b27c', '#9a9a9a'];
 
 async function api(method, url, body) {
@@ -33,7 +33,9 @@ function renderTop(tab) {
   const st = S.state; if (!st) return;
   const prov = st.settings.provider, ps = st.providers[prov];
   const u = ps?.usage;
-  $('#aiPill').innerHTML = ps?.loggedIn
+  $('#aiPill').innerHTML = ps?.loggedIn && prov === 'opencode'
+    ? `<span>Free AI</span><span class="mono sub">${esc(ps.modelInfo?.name || '')}</span>`
+    : ps?.loggedIn
     ? `<span>${NAME[prov]}</span>${u?.weekly != null ? `<span class="bar${u.weekly > 80 ? ' hi' : ''}"><i style="width:${Math.min(100, u.weekly)}%"></i></span><span class="mono">${pct(u.weekly)} week</span>` : ''}`
     : `<span class="err">AI not connected</span>`;
 }
@@ -63,6 +65,23 @@ async function refreshState(force) {
 }
 
 // ---------------- home ----------------
+function freeRow(st, settings) {
+  const s = st.opencode || { installed: false };
+  const sel = settings.provider === 'opencode';
+  let meta, extra = '';
+  if (!s.installed) {
+    meta = `No account or subscription needed. Unvibe downloads OpenCode (about 400 MB) into its own folder and uses its free models.`;
+    extra = `<button class="btn sm" id="ocInstall">Set up free AI</button>`;
+  } else if (!s.loggedIn) {
+    meta = `<span class="err">${esc(s.error || 'Not available right now.')}</span>`;
+  } else {
+    meta = `<span class="ok">● Ready</span> · ${esc(s.modelInfo?.name || s.model)}<div class="sub" style="margin-top:3px">Your code: ${esc(s.modelInfo?.data || '')}. <br><b style="color:var(--acc);font-weight:500">Experimental.</b> OpenCode's free models are often busy or limited and struggle with big repos. Fine for small projects; for anything bigger use Claude or ChatGPT.</div>`;
+  }
+  return `<label class="prow"><input type="radio" name="prov" value="opencode" ${sel ? 'checked' : ''} ${s.loggedIn ? '' : 'disabled'}>
+    <div><div class="nm">Free AI <span class="tag" style="color:var(--ok);border-color:var(--ok)">no subscription</span><span class="tag">experimental</span></div><div class="meta">${meta}</div></div>
+    <div>${extra}</div></label>`;
+}
+
 function provRow(p, st, settings) {
   const s = st[p];
   const sel = settings.provider === p;
@@ -98,7 +117,7 @@ function renderHome() {
         <div class="sub" style="margin-top:6px">Scanning is free; it doesn't use AI. Public GitHub repos and folders on this computer work.</div>
         <div class="err" id="scanErr"></div></div>
       <div class="field"><label class="k">AI (your own subscription)</label>
-        <div class="prov">${provRow('claude', st.providers, set)}${provRow('codex', st.providers, set)}</div>
+        <div class="prov">${provRow('claude', st.providers, set)}${provRow('codex', st.providers, set)}${freeRow(st.providers, set)}</div>
         <div class="inline" style="margin-top:8px"><span class="sub">Sign-in happens on Claude's or OpenAI's own page. Unvibe never sees your password.</span><button class="link" id="refreshAI">Refresh</button></div></div>
       <div class="field"><label class="k">Where you're starting</label>
         <div class="seg" id="level">${[['new', 'Never written code'], ['read', 'I can read some code'], ['write', 'I write code']].map(([v, t]) => `<button data-v="${v}" class="${set.level === v ? 'on' : ''}">${t}</button>`).join('')}</div>
@@ -125,6 +144,12 @@ function renderHome() {
   $('#scanBtn').onclick = doScan;
   $('#src').onkeydown = (e) => { if (e.key === 'Enter') doScan(); };
   $('#refreshAI').onclick = async () => { await refreshState(true); renderHome(); };
+  const oci = $('#ocInstall');
+  if (oci) oci.onclick = async (e) => {
+    e.preventDefault(); oci.disabled = true; oci.textContent = 'Downloading… (1–3 min)';
+    try { await api('POST', '/api/providers/opencode/install'); await refreshState(true); toast('Free AI is ready.'); renderHome(); }
+    catch (er) { toast(er.message); oci.disabled = false; oci.textContent = 'Set up free AI'; }
+  };
   $$('[data-login]').forEach((b) => b.onclick = async (e) => {
     e.preventDefault();
     const r = await api('POST', `/api/providers/${b.dataset.login}/login`);
@@ -153,6 +178,16 @@ function langBlock(inv) {
 
 function estimateCard(est, scope) {
   const e = est[scope], set = S.state.settings;
+  if (e.free) {
+    const m = S.state.providers.opencode?.modelInfo;
+    return `<div class="est">
+      <div class="k" style="margin-bottom:6px">Before anything is spent</div>
+      <div class="big">Free <small>no subscription used · ${esc(m?.name || 'free model')}</small></div>
+      <p class="muted" style="font-size:12.8px;margin:8px 0 0">Runs on OpenCode's free models. They can be slow, can be busy, and are less accurate on big repos than Claude or ChatGPT. Your code: ${esc(m?.data || 'see OpenCode’s terms')}.</p>
+      <div class="seg" id="scope" style="margin-top:12px"><button data-s="all" class="${scope === 'all' ? 'on' : ''}">Whole repo</button><button data-s="core" class="${scope === 'core' ? 'on' : ''}">Skip tests, docs, styles</button></div>
+      <div class="inline" style="margin-top:14px"><button class="btn pri" id="go">Analyze for free</button><a class="link" href="#/">Change AI</a></div>
+      <div class="err" id="goErr" style="margin-top:8px"></div></div>`;
+  }
   const now = e.now?.weekly;
   const after = now != null ? Math.min(100, now + e.weekly) : null;
   return `<div class="est">
@@ -185,7 +220,7 @@ function renderOverview() {
   $('#del').onclick = async () => { if (!confirm('Remove this project from Unvibe? Your repo is not touched.')) return; await api('DELETE', `/api/projects/${p.meta.id}`); S.state = null; location.hash = '#/'; };
   const right = $('#ovRight');
   if (!inv.totals.codeFiles) { right.innerHTML = `<div class="muted">No code found in this repo. Check the URL or folder.</div>`; return; }
-  if (!prov?.loggedIn) { right.innerHTML = `<div class="est"><div class="big" style="font-size:18px">Connect an AI first</div><p class="muted">Sign in to Claude or ChatGPT on the start page. Unvibe uses your own subscription.</p><a class="btn pri" href="#/">Go to sign-in</a></div>`; return; }
+  if (!prov?.loggedIn) { right.innerHTML = `<div class="est"><div class="big" style="font-size:18px">Connect an AI first</div><p class="muted">Sign in to Claude or ChatGPT on the start page, or set up the free AI (no subscription needed).</p><a class="btn pri" href="#/">Go to sign-in</a></div>`; return; }
   const draw = () => {
     right.innerHTML = estimateCard(p.estimates, scope);
     $('#scope').onclick = (e) => { const b = e.target.closest('button'); if (b) { scope = b.dataset.s; draw(); } };
@@ -260,7 +295,7 @@ function renderPath() {
       <div class="sub" style="margin-bottom:6px">Things in your code to understand before you ship.</div>
       ${an.findings.length ? an.findings.map((f) => `<div class="flag"><div class="h"><i class="${esc(f.kind)}">${esc(f.kind)}</i>${esc(f.title)}</div><div class="w">${esc(f.path)}</div><p>${esc(f.detail)}</p></div>`).join('') : '<div class="flag"><p>Nothing flagged from the overview.</p></div>'}
       ${topC.length ? `<div class="gl" style="margin-top:18px"><div class="k" style="margin-bottom:4px">Concepts in your code</div>${topC.map(([c, n]) => `<div class="row"><span>${esc(c)}</span><span>${n} lesson${n > 1 ? 's' : ''}</span></div>`).join('')}</div>` : ''}
-      <div class="sub" style="margin-top:18px">Analyzed with ${NAME[an.provider] || an.provider}${an.used?.actualWeekly != null ? ` · used ${an.used.actualWeekly}% of weekly` : ''}.</div>
+      <div class="sub" style="margin-top:18px">Analyzed with ${an.provider === 'opencode' ? `free AI (${esc(an.model)})` : NAME[an.provider] || an.provider}${an.used?.actualWeekly != null ? ` · used ${an.used.actualWeekly}% of weekly` : ''}.</div>
       <div style="margin-top:8px"><button class="link" id="reanalyze">Analyze again</button></div>
     </aside></div>`;
   $('#reanalyze').onclick = async () => {
@@ -389,8 +424,8 @@ async function renderWork(lid) {
     const ex = $('#ex');
     if (!detail) {
       const e = L.estimate;
-      ex.innerHTML = `<div class="explain-cta"><div class="k">Explanations</div><div class="big">≈ ${e.weekly}% of your weekly ${NAME[e.provider]} limit</div>
-        <p class="muted" style="margin:6px 0 12px;font-size:12.8px">${NAME[e.provider]} reads this part and explains every block: what it does, why it's here, what breaks without it. It also unlocks Fill gaps, Recall and the checkpoint questions.</p>
+      ex.innerHTML = `<div class="explain-cta"><div class="k">Explanations</div><div class="big">${e.free ? 'Free' : `≈ ${e.weekly}% of your weekly ${NAME[e.provider]} limit`}</div>
+        <p class="muted" style="margin:6px 0 12px;font-size:12.8px">${e.free ? 'The free model' : NAME[e.provider]} reads this part and explains every block: what it does, why it's here, what breaks without it. It also unlocks Fill gaps, Recall and the checkpoint questions.</p>
         <button class="btn pri" id="explain">Explain this part</button><div class="err" id="exErr" style="margin-top:8px"></div></div>
         <p class="sub" style="margin-top:14px">You can start typing in Copy mode right away.</p>`;
       $('#explain').onclick = () => explain(false);

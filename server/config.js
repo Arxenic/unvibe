@@ -18,11 +18,13 @@ for (const d of [HOME, ...Object.values(DIRS)]) fs.mkdirSync(d, { recursive: tru
 
 const SETTINGS_FILE = path.join(HOME, 'settings.json');
 const DEFAULTS = {
-  provider: 'claude',          // 'claude' | 'codex'
+  provider: 'claude',          // 'claude' | 'codex' | 'opencode'
   claudePath: '',              // optional override
   codexPath: '',               // optional override (codex.js or codex.exe)
   claudeModels: { analysis: 'sonnet', lesson: 'sonnet' },
   codexModel: '',              // empty = the user's Codex default
+  opencodePath: '',
+  opencodeModel: '',           // empty = best available free model (zero-retention first)
   weeklyCap: 80,               // refuse to start work that would pass this % of the weekly limit
   level: 'read',               // 'new' | 'read' | 'write'
 };
