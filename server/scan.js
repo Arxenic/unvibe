@@ -93,8 +93,13 @@ async function downloadZip(owner, name, dest) {
   const unpack = dest + '.unpack';
   fs.rmSync(unpack, { recursive: true, force: true }); fs.mkdirSync(unpack, { recursive: true });
   try {
-    if (process.platform === 'linux') execFileSync('unzip', ['-q', tmp, '-d', unpack], { windowsHide: true });
-    else execFileSync('tar', ['-xf', tmp, '-C', unpack], { windowsHide: true }); // Windows 10+ and macOS tar read .zip
+    if (process.platform === 'win32') {
+      const sys = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
+      const tar = path.join(sys, 'tar.exe'); // built into Windows 10 and 11, reads .zip
+      if (fs.existsSync(tar)) execFileSync(tar, ['-xf', tmp, '-C', unpack], { windowsHide: true });
+      else execFileSync(path.join(sys, 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${tmp}' -DestinationPath '${unpack}' -Force`], { windowsHide: true });
+    } else if (process.platform === 'darwin') execFileSync('/usr/bin/tar', ['-xf', tmp, '-C', unpack]);
+    else execFileSync('unzip', ['-q', tmp, '-d', unpack]);
   } catch (e) { throw new Error('Could not unpack the download: ' + String(e.message || e).slice(0, 200)); }
   const inner = fs.readdirSync(unpack);
   fs.rmSync(dest, { recursive: true, force: true });

@@ -62,6 +62,30 @@ Your computer
 - **Sign-in:** Unvibe opens `claude auth login` / `codex login` in a terminal window. Sign-in happens on the provider's own page, and Unvibe never touches passwords or tokens.
 - **Claude is labelled *experimental* in the UI.** Anthropic forbids third-party apps from routing requests through consumer plans. Unvibe runs the official Claude Code on the user's own machine (the same model as Hestia), but that may change. For ChatGPT, the Sign in with ChatGPT terms allow requests from "the user's local runtime", and Unvibe is free, which those terms require.
 
+## 4b. Free AI without a subscription (`server/freeai.js`)
+
+- **Catalog:** Gemini (OpenAI-compatible endpoint), Groq, NVIDIA NIM, OpenRouter (`:free` models), NYO, Hugging Face router, Ollama (native `/api/chat` with `format: <schema>` and `num_ctx`), LM Studio, custom OpenAI-compatible, plus the OpenCode free tier (experimental).
+- **Connect:** the key is checked with a real tiny request. The model is picked from the provider's `/models` list (preferred list first; embeddings, speech and guard models are filtered out). The key is saved in `<home>/keys.json` and sent only to that provider. The UI only sees a masked key.
+- **Calls:**
+  - The schema goes in the system prompt, plus `response_format: json_object` where supported.
+  - Unsupported optional parameters are dropped on a 400 (e.g. Groq `reasoning_effort`).
+  - On a 429 it waits `retry-after` (≤65 s) and retries once.
+  - `<think>` blocks are stripped, JSON is parsed loosely, and there's one retry.
+- **Context budget per provider:** Groq 16k characters (8k tokens/min free limit), local models 24k, others 60–140k. Bigger repos get a shortened overview, and the estimate says so.
+- **Usage:** free providers show "Free · 1 request" in place of a %. Groq-style `x-ratelimit-*-requests` headers become "today X% of 1,000 requests".
+- **Ollama one-click model download:** streams `/api/pull` progress into a job.
+
+## 4c. Windows installer and website (`site/`)
+
+- `site/index.html` is the download page (GitHub Pages workflow in `.github/workflows/pages.yml`; it needs a public repo).
+- `Unvibe-Setup.cmd` → `install.ps1` (no admin rights):
+  1. Uses Node ≥20 if it's on the PC, otherwise downloads the latest LTS zip into `%LOCALAPPDATA%\Unvibe\node`.
+  2. Downloads the app zip from GitHub into `\app`. Data lives in `\data` and survives updates.
+  3. Writes a hidden-window `Unvibe.vbs` launcher, desktop and Start-menu shortcuts, and an `unvibe://` URL handler (HKCU) so the website's "Open Unvibe" button starts it.
+  4. Adds an uninstaller with an "Installed apps" entry.
+- `bin/unvibe.js` is single-instance: if Unvibe already answers `/api/ping`, it just opens the browser. Launched from the shortcut, it logs to `data/unvibe.log`. The "Stop Unvibe" link calls `/api/quit`.
+- **Tested end to end on this PC:** install with a portable Node download (7 s), the `unvibe://` launch, the single-instance check, the no-Git zip download, Stop, and uninstall leaving nothing behind.
+
 ## 5. Usage as a % of the plan
 
 - **Claude:** read from the `rate_limit_event` in the stream (`unifiedWindows.five_hour/seven_day.utilization`). "Check usage" sends a tiny Haiku call to read it.
@@ -76,4 +100,4 @@ Your computer
 
 - Running the learner's code. Locally is the natural fit (it's their own code). Plan: an AI-written run recipe that the user confirms, executed in a copy of the project, plus behaviour checks (same requests, same responses).
 - Re-sync after new commits (re-analyze changed files only, cached by file hash).
-- Private GitHub repos by URL (a local folder works today), and an `npx unvibe` package.
+- Mac/Linux installer (only an untested `npx github:Arxenic/unvibe` route for now). Real-key tests of each free provider.

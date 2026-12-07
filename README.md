@@ -5,25 +5,28 @@
 - **Works with any stack.** The AI reads your repo and decides what to teach: Next.js, Astro, Django, Laravel, Express, Go, plain scripts.
 - **Runs on your computer.** It's a local web app at `http://127.0.0.1:4317`. Your code stays on your machine.
 - **Uses your own AI subscription.** Claude (through Claude Code) or ChatGPT (through the Codex CLI). You sign in on Claude's or OpenAI's own page; Unvibe never sees your password.
+- **Or a free AI, no subscription.** Guided setup for Google Gemini, Groq, NVIDIA, OpenRouter, AI on your own computer (Ollama, LM Studio), plus NYO, Hugging Face, or any OpenAI-compatible server. You paste a key and press Connect; for Ollama there's a one-click model download.
 - **Shows cost as a % of your plan, not tokens.** Before anything runs: "≈ 0.2% of your weekly Claude limit". The percentages come from the provider and get more accurate after each run.
 - **Free.**
 
-## Run it
+## Get it
 
-Needs [Node.js 20+](https://nodejs.org) and at least one of:
+**Windows (no GitHub or coding setup needed):** download `Unvibe-Setup.cmd` from the website (`site/`, published at https://arxenic.github.io/unvibe once the repo is public) and open it. In about a minute it installs a private copy of Node.js if needed, adds a desktop icon, registers `unvibe://` links so the website's "Open Unvibe" button works, and opens Unvibe in your browser. Uninstall from Windows Settings → Apps. Or paste this into PowerShell:
 
-```bash
-npm install -g @anthropic-ai/claude-code   # Claude (Pro/Max)
-npm install -g @openai/codex               # ChatGPT (Plus/Pro)
+```powershell
+irm https://arxenic.github.io/unvibe/install.ps1 | iex
 ```
 
-Then, from this folder:
+**From source** (Node.js 20+):
 
 ```bash
 npm start            # opens http://127.0.0.1:4317
 ```
 
-Options: `--port 4317`, `--home <dir>` (where data is kept; default `~/.unvibe`), `--no-open`.
+Options: `--port 4317`, `--home <dir>` (where data is kept; default `~/.unvibe`), `--no-open`, `--log`.
+Git is optional: without it, public GitHub repos are downloaded as a .zip.
+
+For subscription AI, install at least one of `npm install -g @anthropic-ai/claude-code` (Claude) or `@openai/codex` (ChatGPT). Free AI needs nothing installed.
 
 ## How a lesson works
 
@@ -38,6 +41,6 @@ Options: `--port 4317`, `--home <dir>` (where data is kept; default `~/.unvibe`)
 ## Status
 
 Early. Working now: scan, analysis (Claude and ChatGPT), usage %, app map, learning path, ghost-typing workbench, explanations, checkpoints, progress.
-Not yet: running your code, re-sync after new commits, private GitHub repos by URL (a local folder works), an npm package.
+Free-AI connectors are tested against a simulated provider server; real keys haven't been tried yet. Not yet: running your code, re-sync after new commits, an installer for Mac/Linux.
 
 Docs: `docs/VISION.md` (the idea and decisions), `docs/ARCHITECTURE.md` (how it works). The first clickable mock-up is in `concept/prototype.html`.
