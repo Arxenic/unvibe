@@ -125,7 +125,9 @@ export function scan(sourceInput) {
     const isEnvSecret = ext === 'env' && !/example|sample|template/i.test(r);
     const f = { path: r, lang: lang || 'Config', lines: lines.length, bytes: st.size, manifest: MANIFESTS.test(r), envFile: isEnvSecret };
     if (!isEnvSecret && CODE_LANGS.has(f.lang)) {
-      f.outline = lines.filter((l) => OUTLINE.test(l)).slice(0, 14).map((l) => l.trim().slice(0, 160));
+      const hits = [];
+      for (let k = 0; k < lines.length && hits.length < 16; k++) if (OUTLINE.test(lines[k])) hits.push(`${k + 1}: ${lines[k].trim().slice(0, 150)}`);
+      f.outline = hits;
     }
     files.push(f);
     langs[f.lang] = (langs[f.lang] || 0) + lines.length;
@@ -177,7 +179,7 @@ export function repoDigest(meta, inv, { scope = 'all', maxChars = 140_000 } = {}
     if (budget - block.length < 0) { oParts.push('…(more files omitted for size)'); break; }
     oParts.push(block); budget -= block.length + 1;
   }
-  if (oParts.length) parts.push('\n## Outlines (imports, declarations, routes, data calls)\n' + oParts.join('\n'));
+  if (oParts.length) parts.push('\n## Outlines (line number: imports, declarations, routes, data calls)\n' + oParts.join('\n'));
   return parts.join('\n');
 }
 

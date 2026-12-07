@@ -43,7 +43,8 @@ Rules:
 - findings: only issues you can actually see evidence of in the provided text (for example a committed .env, a route with no auth check visible in its outline, secrets in client code). It's fine to return none.
 - chapters/lessons: order by dependency, the way a developer would build it from zero: run it locally -> data model -> data access -> auth -> server routes -> business logic -> UI -> deploy. Skip what the app doesn't have. One lesson = one file, or one part of a big file. Use startLine 0 and endLine 0 for a whole file. Split files over 160 lines into parts of 60-150 lines using real line numbers. Skip generated files, lockfiles, trivial config and duplicates. 8-40 lessons in total, focused on files that teach how the app works.
 - concepts: 1-4 short programming concepts the lesson teaches (e.g. "route handler", "foreign key", "useEffect").
-- summary: 2-3 plain sentences on what the app does and how it is built.
+- summary: 2-3 plain sentences for the learner on what the app does and how it is built. Don't mention this input, outlines or what was missing from them.
+- When splitting a big file, cut just before a top-level declaration using the outline line numbers.
 - stack.run: the commands to install and start it locally, from the manifests.`;
 
 const LESSON_SYSTEM = `You are Unvibe, a patient senior developer teaching someone to rebuild their own app line by line. They will type this code by hand.

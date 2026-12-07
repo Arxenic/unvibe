@@ -40,7 +40,8 @@ Paste a repo URL and Unvibe turns *that repo* into a step-by-step course. The us
 ## Decisions
 
 - 2026-12-07: The name is **Unvibe**.
-- 2026-12-07: It is a **web app**, and the learner's code runs in an isolated cloud sandbox.
+- 2026-12-07 (later): **Local web app, published free.** It runs on the learner's computer at 127.0.0.1 and drives the official Claude Code / Codex CLIs directly. No Unvibe cloud, no Connect helper. ~~Web app with a cloud sandbox~~
+- ~~2026-12-07: It is a **web app**, and the learner's code runs in an isolated cloud sandbox.~~
 - 2026-12-07: There is **no fixed first stack.** AI analyzes whatever stack the repo uses and builds the lessons from it.
 - 2026-12-07: AI means hosted models (Claude, ChatGPT), not local models such as Ollama. Token management is required.
 - 2026-12-07: The learner writes all the code. Unvibe prepares the lessons and never writes code for them.
