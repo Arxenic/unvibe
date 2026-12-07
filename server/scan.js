@@ -50,17 +50,47 @@ function normalizeGitUrl(s) {
   return { url: s, name, owner: null };
 }
 
+// Uses the GitHub CLI's login (if installed and signed in) so private repos work.
+// Never lets Git wait on a hidden username prompt or a credential-manager window.
+let ghOk = null;
+function ghAvailable() {
+  if (ghOk !== null) return ghOk;
+  try { execFileSync('gh', ['auth', 'status'], { stdio: 'ignore', timeout: 15_000, windowsHide: true }); ghOk = true; } catch { ghOk = false; }
+  return ghOk;
+}
+const GIT_ENV = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_ASKPASS: '', SSH_ASKPASS: '' };
+function gitArgs(args) {
+  const cred = ghAvailable() ? ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential'] : ['-c', 'credential.helper='];
+  return [...cred, '-c', 'credential.interactive=false', ...args];
+}
+function gitError(e, url) {
+  const msg = String(e.stderr || e.message || e);
+  if (/could not read Username|Authentication failed|terminal prompts disabled|not found|403|Repository not found/i.test(msg)) {
+    return new Error(ghAvailable()
+      ? `Couldn't open ${url}. It's private and your GitHub account doesn't have access, or the URL is wrong.`
+      : `Couldn't open ${url}. It's private or the URL is wrong. For private repos, install the GitHub CLI and run "gh auth login", or clone it yourself and scan the folder.`);
+  }
+  if (e.code === 'ETIMEDOUT' || /timed out/i.test(msg)) return new Error('Downloading the repo took too long. Clone it yourself and scan the folder instead.');
+  return new Error('git clone failed: ' + msg.trim().split('\n').slice(-2).join(' ').slice(0, 300));
+}
+
 function cloneRepo(src) {
   const { url, name, owner } = normalizeGitUrl(src);
   const dest = path.join(DIRS.repos, `${owner ? owner + '__' : ''}${name}`.replace(/[^\w.-]/g, '_'));
-  if (fs.existsSync(path.join(dest, '.git'))) {
-    try { execFileSync('git', ['-C', dest, 'pull', '--ff-only', '--depth', '1'], { stdio: 'ignore', timeout: 120_000, windowsHide: true }); } catch {}
+  const opts = { stdio: ['ignore', 'ignore', 'pipe'], timeout: 600_000, windowsHide: true, env: GIT_ENV };
+  const complete = () => { try { execFileSync('git', ['-C', dest, 'rev-parse', '--verify', 'HEAD'], { stdio: 'ignore', windowsHide: true }); return fs.readdirSync(dest).length > 1; } catch { return false; } };
+  if (fs.existsSync(path.join(dest, '.git')) && complete()) {
+    try { execFileSync('git', gitArgs(['-C', dest, 'pull', '--ff-only', '--depth', '1']), { ...opts, timeout: 180_000 }); } catch {}
   } else {
     fs.rmSync(dest, { recursive: true, force: true });
-    execFileSync('git', ['clone', '--depth', '1', url, dest], {
-      stdio: ['ignore', 'ignore', 'pipe'], timeout: 300_000, windowsHide: true,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-    });
+    try {
+      // Shallow + skip big files (images, videos, dumps); Unvibe ignores files over 400 KB anyway.
+      execFileSync('git', gitArgs(['clone', '--depth', '1', '--single-branch', '--no-tags', '--filter=blob:limit=400k', url, dest]), opts);
+    } catch (e) {
+      fs.rmSync(dest, { recursive: true, force: true });
+      throw gitError(e, url);
+    }
+    if (!complete()) { fs.rmSync(dest, { recursive: true, force: true }); throw new Error('The download finished but no files came with it. Is the repo empty?'); }
   }
   return { root: dest, name, url };
 }
