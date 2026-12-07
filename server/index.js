@@ -1,0 +1,191 @@
+// Local web server. Binds to 127.0.0.1 only. Every /api call needs the per-launch token
+// that only the page served by this process knows, and the Host header must be ours
+// (blocks other websites and DNS-rebinding tricks from driving your AI subscription).
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DIRS, HOME, loadSettings, saveSettings, readJSON, writeJSON } from './config.js';
+import * as providers from './providers.js';
+import { scan } from './scan.js';
+import * as usage from './usage.js';
+import * as A from './analyze.js';
+
+const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
+const TOKEN = crypto.randomBytes(18).toString('hex');
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
+
+let statusCache = { t: 0, v: null };
+async function providerStatus(force) {
+  if (!force && statusCache.v && Date.now() - statusCache.t < 30_000) return statusCache.v;
+  const v = await providers.status(loadSettings());
+  for (const p of ['claude', 'codex']) v[p].usage = usage.snapshot(p);
+  if (!v.codex.usage) { const s = providers.codexLimitsSnapshot(); if (s) { usage.setSnapshot('codex', s); v.codex.usage = s; } }
+  statusCache = { t: Date.now(), v };
+  return v;
+}
+
+function listProjects() {
+  let ids = []; try { ids = fs.readdirSync(DIRS.projects); } catch {}
+  return ids.map((id) => {
+    const meta = A.loadMeta(id); if (!meta) return null;
+    const an = A.loadAnalysis(id);
+    const prog = readJSON(path.join(A.projectDir(id), 'progress.json'), {});
+    const done = Object.values(prog).filter((p) => p.done).length;
+    return { id, name: meta.name, source: meta.source, scannedAt: meta.scannedAt, analyzed: !!an, lessons: an?.lessons.length || 0, done };
+  }).filter(Boolean).sort((a, b) => (b.scannedAt || '').localeCompare(a.scannedAt || ''));
+}
+
+function projectPayload(id) {
+  const meta = A.loadMeta(id); if (!meta) return null;
+  const inv = A.loadInventory(id);
+  const an = A.loadAnalysis(id);
+  const progress = readJSON(path.join(A.projectDir(id), 'progress.json'), {});
+  const explained = {};
+  if (an) for (const l of an.lessons) explained[l.id] = fs.existsSync(A.lessonFile(id, l.id));
+  return {
+    meta: { id: meta.id, name: meta.name, source: meta.source, kind: meta.kind, scannedAt: meta.scannedAt },
+    inventory: { totals: inv.totals, languages: inv.languages, committedEnv: inv.committedEnv, files: inv.files.map((f) => ({ path: f.path, lang: f.lang, lines: f.lines })) },
+    analysis: an, progress, explained,
+  };
+}
+
+function estimatesFor(id) {
+  const s = loadSettings();
+  const out = {};
+  for (const scope of ['all', 'core']) {
+    const plan = A.analysisPlan(id, scope);
+    out[scope] = usage.estimate(s.provider, plan.calls);
+    out[scope].chars = plan.digest.length;
+  }
+  return out;
+}
+
+// ---------------- routes ----------------
+const routes = [];
+const route = (method, pattern, fn) => routes.push({ method, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), fn });
+
+route('GET', '/api/state', async (req, q) => ({
+  settings: loadSettings(), providers: await providerStatus(q.get('refresh') === '1'), projects: listProjects(), home: HOME,
+}));
+route('POST', '/api/settings', async (req, q, body) => {
+  const allowed = ['provider', 'claudePath', 'codexPath', 'claudeModels', 'codexModel', 'weeklyCap', 'level'];
+  const patch = Object.fromEntries(Object.entries(body || {}).filter(([k]) => allowed.includes(k)));
+  if (patch.provider && !['claude', 'codex'].includes(patch.provider)) throw httpErr(400, 'Unknown provider');
+  statusCache.t = 0;
+  return saveSettings(patch);
+});
+route('POST', '/api/providers/:p/login', async (req, q, body, { p }) => {
+  if (!['claude', 'codex'].includes(p)) throw httpErr(400, 'Unknown provider');
+  statusCache.t = 0;
+  return providers.openLogin(p, loadSettings());
+});
+route('POST', '/api/providers/:p/usage', async (req, q, body, { p }) => {
+  const s = loadSettings();
+  const limits = p === 'codex' ? providers.codexLimitsSnapshot() : await providers.probeClaude(s);
+  usage.setSnapshot(p, limits);
+  statusCache.t = 0;
+  return { usage: limits };
+});
+route('POST', '/api/scan', async (req, q, body) => {
+  if (!body?.source) throw httpErr(400, 'Enter a folder or a GitHub URL.');
+  const { meta } = scan(String(body.source));
+  return { ...projectPayload(meta.id), estimates: estimatesFor(meta.id) };
+});
+route('GET', '/api/projects/:id', async (req, q, body, { id }) => {
+  const p = projectPayload(id); if (!p) throw httpErr(404, 'No such project');
+  return { ...p, estimates: p.analysis ? null : estimatesFor(id) };
+});
+route('GET', '/api/projects/:id/estimates', async (req, q, body, { id }) => estimatesFor(id));
+route('DELETE', '/api/projects/:id', async (req, q, body, { id }) => {
+  if (!A.loadMeta(id)) throw httpErr(404, 'No such project');
+  fs.rmSync(A.projectDir(id), { recursive: true, force: true });
+  return { ok: true };
+});
+route('POST', '/api/projects/:id/analyze', async (req, q, body, { id }) => {
+  if (!A.loadMeta(id)) throw httpErr(404, 'No such project');
+  const r = A.startAnalysis(id, { provider: body?.provider, scope: body?.scope, force: !!body?.force });
+  if (r.error) throw httpErr(409, r.error);
+  return { job: r.job, estimate: r.estimate };
+});
+route('GET', '/api/projects/:id/lessons/:lid', async (req, q, body, { id, lid }) => {
+  const src = A.lessonSource(id, lid); if (!src) throw httpErr(404, 'No such lesson');
+  const detail = readJSON(A.lessonFile(id, lid));
+  const chars = src.lines.join('\n').length + src.lines.length * 7;
+  const s = loadSettings();
+  return { ...src, detail, estimate: detail ? null : usage.estimate(s.provider, A.lessonCalls(chars)) };
+});
+route('POST', '/api/projects/:id/lessons/:lid/explain', async (req, q, body, { id, lid }) => {
+  const r = A.startLesson(id, lid, { provider: body?.provider, force: !!body?.force });
+  if (r.error) throw httpErr(409, r.error);
+  return { job: r.job, estimate: r.estimate };
+});
+route('POST', '/api/projects/:id/progress', async (req, q, body, { id }) => {
+  if (!A.loadMeta(id)) throw httpErr(404, 'No such project');
+  const f = path.join(A.projectDir(id), 'progress.json');
+  const prog = readJSON(f, {});
+  const { lessonId, ...rest } = body || {};
+  if (!lessonId) throw httpErr(400, 'lessonId required');
+  prog[lessonId] = { ...(prog[lessonId] || {}), ...rest, at: new Date().toISOString() };
+  writeJSON(f, prog);
+  return prog[lessonId];
+});
+route('GET', '/api/jobs/:jid', async (req, q, body, { jid }) => {
+  const j = A.getJob(jid); if (!j) throw httpErr(404, 'No such job');
+  return j;
+});
+
+function httpErr(status, message) { const e = new Error(message); e.status = status; return e; }
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', (c) => { size += c.length; if (size > 2_000_000) { reject(httpErr(413, 'Too large')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => { if (!chunks.length) return resolve(null); try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(httpErr(400, 'Bad JSON')); } });
+  });
+}
+
+function send(res, status, data, type = 'application/json; charset=utf-8') {
+  const body = type.startsWith('application/json') ? JSON.stringify(data) : data;
+  res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
+  res.end(body);
+}
+
+export function start({ port = 4317, host = '127.0.0.1' } = {}) {
+  return new Promise((resolve, reject) => {
+    const server = http.createServer(async (req, res) => {
+      const url = new URL(req.url, 'http://x');
+      const okHost = new RegExp(`^(127\\.0\\.0\\.1|localhost):${server.address().port}$`).test(req.headers.host || '');
+      if (!okHost) return send(res, 403, { error: 'Bad host' });
+      try {
+        if (url.pathname.startsWith('/api/')) {
+          if (req.headers['x-unvibe-token'] !== TOKEN) return send(res, 403, { error: 'Missing token' });
+          for (const r of routes) {
+            if (r.method !== req.method) continue;
+            const m = url.pathname.match(r.re); if (!m) continue;
+            const body = ['POST', 'PUT', 'DELETE'].includes(req.method) ? await readBody(req) : null;
+            const params = Object.fromEntries(Object.entries(m.groups || {}).map(([k, v]) => [k, decodeURIComponent(v)]));
+            return send(res, 200, await r.fn(req, url.searchParams, body, params));
+          }
+          return send(res, 404, { error: 'Not found' });
+        }
+        // static
+        let rel = url.pathname === '/' ? '/index.html' : url.pathname;
+        const file = path.join(WEB, path.normalize(rel).replace(/^([/\\])+/, ''));
+        if (!file.startsWith(WEB) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+          if (!path.extname(rel)) rel = '/index.html'; else return send(res, 404, 'Not found', 'text/plain');
+        }
+        const target = fs.existsSync(file) && fs.statSync(file).isFile() ? file : path.join(WEB, 'index.html');
+        let data = fs.readFileSync(target);
+        if (target.endsWith('index.html')) data = data.toString('utf8').replace('__UNVIBE_TOKEN__', TOKEN);
+        send(res, 200, data, TYPES[path.extname(target)] || 'application/octet-stream');
+      } catch (e) {
+        send(res, e.status || 500, { error: e.message || String(e) });
+      }
+    });
+    let tries = 0;
+    server.on('error', (e) => { if (e.code === 'EADDRINUSE' && tries++ < 20) server.listen(++port, host); else reject(e); });
+    server.listen(port, host, () => resolve({ server, url: `http://127.0.0.1:${server.address().port}/` }));
+  });
+}

@@ -1,0 +1,17 @@
+{
+  "name": "unvibe",
+  "version": "0.1.0",
+  "description": "Learn the app your AI built. Turns your own repo into a step-by-step rebuild course, powered by your own Claude or ChatGPT subscription.",
+  "type": "module",
+  "bin": { "unvibe": "bin/unvibe.js" },
+  "files": ["bin", "server", "web", "README.md", "LICENSE"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node bin/unvibe.js",
+    "dev": "node bin/unvibe.js --home ./.data",
+    "test": "node --test test/"
+  },
+  "keywords": ["learn", "coding", "education", "vibe-coding", "claude", "chatgpt", "codex"],
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/Arxenic/unvibe.git" }
+}

@@ -1,0 +1,270 @@
+// AI through the user's own subscription, via the official CLIs:
+//   Claude  -> Claude Code (`claude auth login`, claude.ai subscription)
+//   ChatGPT -> Codex CLI   (`codex login`, Sign in with ChatGPT)
+// Unvibe never sees passwords or tokens. Every AI call runs in an empty folder with
+// tools off (Claude) or a read-only sandbox (Codex), so text inside a repo can't make
+// the model run commands or touch files.
+import { spawn, execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DIRS } from './config.js';
+
+const IS_WIN = process.platform === 'win32';
+const exists = (p) => { try { return !!p && fs.statSync(p).isFile(); } catch { return false; } };
+
+function which(name) {
+  try {
+    const out = execFileSync(IS_WIN ? 'where' : 'which', [name], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    return out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  } catch { return []; }
+}
+
+// ---------- locating the CLIs ----------
+export function findClaude(settings) {
+  const exe = IS_WIN ? 'claude.exe' : 'claude';
+  const c = [settings.claudePath, process.env.UNVIBE_CLAUDE];
+  for (const p of which('claude')) {
+    // npm installs a .cmd shim on Windows; the real binary sits next to it in node_modules.
+    if (IS_WIN && !/\.exe$/i.test(p)) c.push(path.join(path.dirname(p), 'node_modules', '@anthropic-ai', 'claude-code', 'bin', exe));
+    else c.push(p);
+  }
+  const home = os.homedir();
+  if (process.env.APPDATA) c.push(path.join(process.env.APPDATA, 'npm', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', exe));
+  c.push(path.join(home, '.local', 'bin', exe), path.join(home, '.claude', 'local', exe));
+  const hit = c.find(exists);
+  return hit ? { cmd: hit, pre: [] } : null;
+}
+
+export function findCodex(settings) {
+  const c = [];
+  const add = (p) => {
+    if (!p) return;
+    if (/\.m?js$/i.test(p)) c.push({ cmd: process.execPath, pre: [p], file: p });
+    else c.push({ cmd: p, pre: [], file: p });
+  };
+  add(settings.codexPath); add(process.env.UNVIBE_CODEX);
+  for (const p of which('codex')) {
+    if (IS_WIN && !/\.exe$/i.test(p)) add(path.join(path.dirname(p), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'));
+    else add(p);
+  }
+  if (process.env.APPDATA) add(path.join(process.env.APPDATA, 'npm', 'node_modules', '@openai', 'codex', 'bin', 'codex.js'));
+  const hit = c.find((x) => exists(x.file));
+  return hit ? { cmd: hit.cmd, pre: hit.pre } : null;
+}
+
+// ---------- process helper ----------
+export function run(cmd, args, { input, cwd, timeout = 60_000, env } = {}) {
+  return new Promise((resolve) => {
+    let out = '', err = '', done = false;
+    const child = spawn(cmd, args, { cwd, env: env || process.env, windowsHide: true });
+    const timer = setTimeout(() => { if (!done) { child.kill(); err += '\n[unvibe] timed out'; } }, timeout);
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { err += d; });
+    child.on('error', (e) => { err += String(e); });
+    child.on('close', (code) => { done = true; clearTimeout(timer); resolve({ code, stdout: out, stderr: err }); });
+    if (input != null) child.stdin.end(input); else child.stdin.end();
+  });
+}
+
+function emptyDir() {
+  const d = path.join(DIRS.tmp, 'ai-' + crypto.randomBytes(5).toString('hex'));
+  fs.mkdirSync(d, { recursive: true });
+  return d;
+}
+const rmrf = (d) => { try { fs.rmSync(d, { recursive: true, force: true }); } catch {} };
+
+// ---------- status + sign-in ----------
+export async function status(settings) {
+  const out = { claude: { installed: false, loggedIn: false }, codex: { installed: false, loggedIn: false } };
+  const cl = findClaude(settings);
+  if (cl) {
+    out.claude.installed = true;
+    const r = await run(cl.cmd, [...cl.pre, 'auth', 'status'], { timeout: 30_000 });
+    try {
+      const j = JSON.parse(r.stdout);
+      out.claude.loggedIn = !!j.loggedIn;
+      out.claude.account = j.email || null;
+      out.claude.method = j.authMethod || null;
+    } catch { out.claude.error = (r.stderr || r.stdout).slice(0, 200); }
+  }
+  const cx = findCodex(settings);
+  if (cx) {
+    out.codex.installed = true;
+    const r = await run(cx.cmd, [...cx.pre, 'login', 'status'], { timeout: 30_000 });
+    const txt = (r.stdout + '\n' + r.stderr).trim();
+    out.codex.loggedIn = /logged in/i.test(txt) && !/not logged in/i.test(txt);
+    out.codex.method = txt.split('\n').find((l) => /logged in/i.test(l)) || null;
+  }
+  return out;
+}
+
+export function loginCommand(provider, settings) {
+  const t = provider === 'claude' ? findClaude(settings) : findCodex(settings);
+  if (!t) return null;
+  const parts = [t.cmd, ...t.pre, ...(provider === 'claude' ? ['auth', 'login'] : ['login'])];
+  return parts;
+}
+
+// Opens the provider's own sign-in in a terminal window. Returns the command for manual use too.
+export function openLogin(provider, settings) {
+  const parts = loginCommand(provider, settings);
+  if (!parts) return { ok: false, reason: 'not-installed' };
+  const q = (s) => (/[\s"]/.test(s) ? `"${s}"` : s);
+  const line = parts.map(q).join(' ');
+  try {
+    if (IS_WIN) {
+      spawn('cmd.exe', ['/c', `start "Unvibe sign-in" cmd /k "${line}"`], { detached: true, windowsVerbatimArguments: true, stdio: 'ignore' }).unref();
+    } else if (process.platform === 'darwin') {
+      const esc = line.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      spawn('osascript', ['-e', `tell application "Terminal" to do script "${esc}"`, '-e', 'tell application "Terminal" to activate'], { detached: true, stdio: 'ignore' }).unref();
+    } else {
+      spawn('x-terminal-emulator', ['-e', ...parts], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+    }
+    return { ok: true, command: line };
+  } catch (e) {
+    return { ok: false, reason: String(e), command: line };
+  }
+}
+
+// ---------- AI calls ----------
+// Both return { ok, data|text, usage: { units, tokens: {...}, limits: {weekly, fiveHour, resets} }, error }
+
+function claudeLimits(ev) {
+  const w = ev?.rate_limit_info?.unifiedWindows;
+  if (!w) return null;
+  return {
+    weekly: w.seven_day ? Math.round(w.seven_day.utilization * 1000) / 10 : null,
+    fiveHour: w.five_hour ? Math.round(w.five_hour.utilization * 1000) / 10 : null,
+    weeklyResets: w.seven_day?.resetsAt || null,
+    fiveHourResets: w.five_hour?.resetsAt || null,
+    at: Date.now(),
+  };
+}
+
+export async function callClaude(settings, { prompt, system, model = 'sonnet', effort, schema, timeout = 600_000 }) {
+  const cl = findClaude(settings);
+  if (!cl) return { ok: false, error: 'Claude Code is not installed.' };
+  const cwd = emptyDir();
+  const args = [...cl.pre, '-p', '--model', model, '--output-format', 'stream-json', '--verbose',
+    '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--no-session-persistence'];
+  if (effort) args.push('--effort', effort);
+  if (system) args.push('--system-prompt', system);
+  if (schema) args.push('--json-schema', JSON.stringify(schema));
+  const r = await run(cl.cmd, args, { input: prompt, cwd, timeout });
+  rmrf(cwd);
+  let result = null, limits = null;
+  for (const line of r.stdout.split('\n')) {
+    if (!line.trim().startsWith('{')) continue;
+    let ev; try { ev = JSON.parse(line); } catch { continue; }
+    if (ev.type === 'rate_limit_event') limits = claudeLimits(ev) || limits;
+    if (ev.type === 'result') result = ev;
+  }
+  if (!result) return { ok: false, error: (r.stderr || r.stdout || 'No answer from Claude Code').slice(-600), usage: { limits } };
+  const u = result.usage || {};
+  const usage = {
+    units: result.total_cost_usd || 0, // list-price dollars: a common scale across Claude models
+    tokens: { input: u.input_tokens || 0, output: u.output_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0 },
+    limits,
+  };
+  if (result.is_error) return { ok: false, error: String(result.result || result.subtype).slice(0, 600), usage };
+  let data = result.structured_output ?? null;
+  if (schema && data == null) data = parseJSONLoose(result.result);
+  return { ok: true, data, text: result.result, usage };
+}
+
+function codexHome() { return process.env.CODEX_HOME || path.join(os.homedir(), '.codex'); }
+
+function codexSessionFiles(limitDays = 4) {
+  const root = path.join(codexHome(), 'sessions');
+  const out = [];
+  const list = (d) => { try { return fs.readdirSync(d).sort().reverse(); } catch { return []; } };
+  let days = 0;
+  for (const y of list(root)) for (const m of list(path.join(root, y))) for (const d of list(path.join(root, y, m))) {
+    if (days++ >= limitDays) return out;
+    for (const f of list(path.join(root, y, m, d))) if (f.endsWith('.jsonl')) out.push(path.join(root, y, m, d, f));
+  }
+  return out;
+}
+
+function codexLimitsFromFile(file) {
+  let txt; try { txt = fs.readFileSync(file, 'utf8'); } catch { return null; }
+  const lines = txt.split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!lines[i].includes('"rate_limits"')) continue;
+    try {
+      const j = JSON.parse(lines[i]);
+      const rl = j?.payload?.rate_limits || j?.rate_limits || j?.msg?.rate_limits;
+      if (!rl) continue;
+      const now = Date.now() / 1000;
+      const pct = (w) => (w ? (w.resets_at && w.resets_at < now ? 0 : w.used_percent) : null);
+      return {
+        fiveHour: pct(rl.primary), weekly: pct(rl.secondary),
+        fiveHourResets: rl.primary?.resets_at || null, weeklyResets: rl.secondary?.resets_at || null,
+        plan: rl.plan_type || null, at: fs.statSync(file).mtimeMs,
+      };
+    } catch {}
+  }
+  return null;
+}
+
+// Latest known Codex limits from the CLI's own session logs (no AI call needed).
+export function codexLimitsSnapshot() {
+  const files = codexSessionFiles().map((f) => ({ f, t: fs.statSync(f).mtimeMs })).sort((a, b) => b.t - a.t);
+  for (const { f } of files.slice(0, 15)) { const l = codexLimitsFromFile(f); if (l) return l; }
+  return null;
+}
+
+export async function callCodex(settings, { prompt, system, model, effort, schema, timeout = 900_000 }) {
+  const cx = findCodex(settings);
+  if (!cx) return { ok: false, error: 'Codex CLI is not installed.' };
+  const cwd = emptyDir();
+  const outFile = path.join(cwd, 'answer.txt');
+  const args = [...cx.pre, 'exec', '--json', '--sandbox', 'read-only', '--skip-git-repo-check', '-o', outFile];
+  if (schema) { const sf = path.join(cwd, 'schema.json'); fs.writeFileSync(sf, JSON.stringify(schema)); args.push('--output-schema', sf); }
+  if (model) args.push('-m', model);
+  if (effort) args.push('-c', `model_reasoning_effort="${effort}"`);
+  args.push('-');
+  const full = (system ? `# Instructions\n${system}\n\n# Task\n` : '') + prompt;
+  const r = await run(cx.cmd, args, { input: full, cwd, timeout });
+  let thread = null, tok = null, failed = null;
+  for (const line of r.stdout.split('\n')) {
+    let ev; try { ev = JSON.parse(line); } catch { continue; }
+    if (ev.type === 'thread.started') thread = ev.thread_id;
+    if (ev.type === 'turn.completed') tok = ev.usage;
+    if (ev.type === 'turn.failed' || ev.type === 'error') failed = ev.error?.message || ev.message || 'Codex failed';
+  }
+  let text = null; try { text = fs.readFileSync(outFile, 'utf8'); } catch {}
+  rmrf(cwd);
+  let limits = null;
+  if (thread) {
+    const f = codexSessionFiles(2).find((x) => x.includes(thread));
+    if (f) limits = codexLimitsFromFile(f);
+  }
+  const t = tok || {};
+  const usage = {
+    // token-weighted units (millions): fresh input 1x, cached input 0.1x, output 4x
+    units: (((t.input_tokens || 0) - (t.cached_input_tokens || 0)) + (t.cached_input_tokens || 0) * 0.1 + ((t.output_tokens || 0) + (t.reasoning_output_tokens || 0)) * 4) / 1e6,
+    tokens: { input: t.input_tokens || 0, output: t.output_tokens || 0, cacheRead: t.cached_input_tokens || 0, reasoning: t.reasoning_output_tokens || 0 },
+    limits,
+  };
+  if (failed || text == null) return { ok: false, error: (failed || r.stderr || 'No answer from Codex').slice(-600), usage };
+  return { ok: true, data: schema ? parseJSONLoose(text) : null, text, usage };
+}
+
+export function parseJSONLoose(s) {
+  if (!s) return null;
+  try { return JSON.parse(s); } catch {}
+  const m = s.match(/```(?:json)?\s*([\s\S]*?)```/);
+  if (m) { try { return JSON.parse(m[1]); } catch {} }
+  const a = s.indexOf('{'), b = s.lastIndexOf('}');
+  if (a > -1 && b > a) { try { return JSON.parse(s.slice(a, b + 1)); } catch {} }
+  return null;
+}
+
+// Tiny call that returns current Claude limits (costs a fraction of a cent of the plan).
+export async function probeClaude(settings) {
+  const r = await callClaude(settings, { prompt: 'Reply with: ok', model: 'haiku', timeout: 90_000 });
+  return r.usage?.limits || null;
+}
