@@ -8,12 +8,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DIRS, HOME, loadSettings, saveSettings, readJSON, writeJSON } from './config.js';
 import * as providers from './providers.js';
-import { scan } from './scan.js';
+import { scanAsync } from './scan.js';
 import * as usage from './usage.js';
 import * as A from './analyze.js';
+import * as freeai from './freeai.js';
+import { getJob } from './jobs.js';
 
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
 const TOKEN = crypto.randomBytes(18).toString('hex');
+const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(WEB, '..', 'package.json'), 'utf8')).version; } catch { return '0'; } })();
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
 
 let statusCache = { t: 0, v: null };
@@ -22,6 +25,7 @@ async function providerStatus(force) {
   const v = await providers.status(loadSettings());
   for (const p of ['claude', 'codex']) v[p].usage = usage.snapshot(p);
   if (!v.codex.usage) { const s = providers.codexLimitsSnapshot(); if (s) { usage.setSnapshot('codex', s); v.codex.usage = s; } }
+  v.free = await freeai.status();
   statusCache = { t: Date.now(), v };
   return v;
 }
@@ -51,13 +55,17 @@ function projectPayload(id) {
   };
 }
 
+function estimateFor(provider, calls) {
+  return freeai.isFree(provider) ? freeai.freeEstimate(provider, calls.length) : usage.estimate(provider, calls);
+}
 function estimatesFor(id) {
   const s = loadSettings();
   const out = {};
   for (const scope of ['all', 'core']) {
-    const plan = A.analysisPlan(id, scope);
-    out[scope] = usage.estimate(s.provider, plan.calls);
+    const plan = A.analysisPlan(id, scope, s.provider);
+    out[scope] = estimateFor(s.provider, plan.calls);
     out[scope].chars = plan.digest.length;
+    out[scope].trimmed = plan.trimmed;
   }
   return out;
 }
@@ -72,7 +80,7 @@ route('GET', '/api/state', async (req, q) => ({
 route('POST', '/api/settings', async (req, q, body) => {
   const allowed = ['provider', 'claudePath', 'codexPath', 'opencodePath', 'opencodeModel', 'claudeModels', 'codexModel', 'weeklyCap', 'level'];
   const patch = Object.fromEntries(Object.entries(body || {}).filter(([k]) => allowed.includes(k)));
-  if (patch.provider && !['claude', 'codex', 'opencode'].includes(patch.provider)) throw httpErr(400, 'Unknown provider');
+  if (patch.provider && !['claude', 'codex', 'opencode'].includes(patch.provider) && !freeai.isFree(patch.provider)) throw httpErr(400, 'Unknown provider');
   statusCache.t = 0;
   return saveSettings(patch);
 });
@@ -98,7 +106,7 @@ route('POST', '/api/providers/:p/usage', async (req, q, body, { p }) => {
 });
 route('POST', '/api/scan', async (req, q, body) => {
   if (!body?.source) throw httpErr(400, 'Enter a folder or a GitHub URL.');
-  const { meta } = scan(String(body.source));
+  const { meta } = await scanAsync(String(body.source));
   return { ...projectPayload(meta.id), estimates: estimatesFor(meta.id) };
 });
 route('GET', '/api/projects/:id', async (req, q, body, { id }) => {
@@ -122,7 +130,7 @@ route('GET', '/api/projects/:id/lessons/:lid', async (req, q, body, { id, lid })
   const detail = readJSON(A.lessonFile(id, lid));
   const chars = src.lines.join('\n').length + src.lines.length * 7;
   const s = loadSettings();
-  return { ...src, detail, estimate: detail ? null : usage.estimate(s.provider, A.lessonCalls(chars)) };
+  return { ...src, detail, estimate: detail ? null : estimateFor(s.provider, A.lessonCalls(chars)) };
 });
 route('POST', '/api/projects/:id/lessons/:lid/explain', async (req, q, body, { id, lid }) => {
   const r = A.startLesson(id, lid, { provider: body?.provider, force: !!body?.force });
@@ -140,9 +148,32 @@ route('POST', '/api/projects/:id/progress', async (req, q, body, { id }) => {
   return prog[lessonId];
 });
 route('GET', '/api/jobs/:jid', async (req, q, body, { jid }) => {
-  const j = A.getJob(jid); if (!j) throw httpErr(404, 'No such job');
+  const j = getJob(jid); if (!j) throw httpErr(404, 'No such job');
   return j;
 });
+
+// ----- free AI connections -----
+route('GET', '/api/free/catalog', async () => freeai.CATALOG.map(({ extra, modelFilter, ...p }) => p));
+route('POST', '/api/free/:fid/connect', async (req, q, body, { fid }) => {
+  try {
+    const r = await freeai.connect(fid, body || {});
+    statusCache.t = 0;
+    if (body?.use !== false) saveSettings({ provider: fid });
+    return r;
+  } catch (e) { throw httpErr(400, e.message); }
+});
+route('POST', '/api/free/:fid/model', async (req, q, body, { fid }) => { freeai.setModel(fid, String(body?.model || '')); statusCache.t = 0; return { ok: true }; });
+route('POST', '/api/free/:fid/disconnect', async (req, q, body, { fid }) => {
+  freeai.disconnect(fid); statusCache.t = 0;
+  if (loadSettings().provider === fid) saveSettings({ provider: 'claude' });
+  return { ok: true };
+});
+route('POST', '/api/free/ollama/pull', async (req, q, body) => {
+  const model = String(body?.model || '');
+  if (!/^[\w.:/-]+$/.test(model)) throw httpErr(400, 'Bad model name');
+  return { job: freeai.pullOllama(model) };
+});
+route('POST', '/api/quit', async () => { setTimeout(() => process.exit(0), 300); return { ok: true }; });
 
 function httpErr(status, message) { const e = new Error(message); e.status = status; return e; }
 
@@ -167,6 +198,7 @@ export function start({ port = 4317, host = '127.0.0.1' } = {}) {
       const okHost = new RegExp(`^(127\\.0\\.0\\.1|localhost):${server.address().port}$`).test(req.headers.host || '');
       if (!okHost) return send(res, 403, { error: 'Bad host' });
       try {
+        if (url.pathname === '/api/ping') return send(res, 200, { app: 'unvibe', version: VERSION });
         if (url.pathname.startsWith('/api/')) {
           if (req.headers['x-unvibe-token'] !== TOKEN) return send(res, 403, { error: 'Missing token' });
           for (const r of routes) {

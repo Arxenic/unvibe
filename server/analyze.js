@@ -5,6 +5,8 @@ import { DIRS, loadSettings, readJSON, writeJSON } from './config.js';
 import { callClaude, callCodex, callOpencode, codexLimitsSnapshot, probeClaude } from './providers.js';
 import { repoDigest, readLines } from './scan.js';
 import * as usage from './usage.js';
+import { newJob, step } from './jobs.js';
+import * as freeai from './freeai.js';
 
 const LAYERS = ['setup', 'database', 'data', 'auth', 'server', 'logic', 'ui', 'styles', 'tests', 'deploy'];
 const str = { type: 'string' };
@@ -58,42 +60,36 @@ Rules:
 - Never invent code that isn't shown. Be accurate about the language and framework.`;
 
 // ---------------- jobs ----------------
-const jobs = new Map();
-export function getJob(id) { return jobs.get(id) || null; }
-
-function newJob(kind, projectId, steps) {
-  const id = crypto.randomBytes(6).toString('hex');
-  const job = { id, kind, projectId, status: 'running', steps: steps.map((label) => ({ label, state: 'todo' })), startedAt: Date.now() };
-  jobs.set(id, job);
-  return job;
-}
-const step = (job, i, state = 'doing', note) => { job.steps[i].state = state; if (note) job.steps[i].note = note; };
+export { getJob } from './jobs.js';
 
 export const projectDir = (id) => path.join(DIRS.projects, id);
 export const loadMeta = (id) => readJSON(path.join(projectDir(id), 'meta.json'));
 export const loadInventory = (id) => readJSON(path.join(projectDir(id), 'inventory.json'));
 export const loadAnalysis = (id) => readJSON(path.join(projectDir(id), 'analysis.json'));
 
-export const WHO = { claude: 'Claude', codex: 'ChatGPT', opencode: 'the free model' };
+export const WHO = new Proxy({ claude: 'Claude', codex: 'ChatGPT', opencode: 'the free model' }, { get: (t, k) => t[k] || freeai.byId(k)?.name });
+const isFreeProvider = (p) => p === 'opencode' || freeai.isFree(p);
 
 async function readLimits(provider, settings) {
   if (provider === 'codex') return codexLimitsSnapshot();
-  if (provider === 'opencode') return null; // free models: no plan limit to read
+  if (isFreeProvider(provider)) return null; // free models: no plan limit to read
   return probeClaude(settings);
 }
 
 async function callAI(provider, settings, opts) {
   if (provider === 'codex') return callCodex(settings, opts);
   if (provider === 'opencode') return callOpencode(settings, opts);
+  if (freeai.isFree(provider)) return freeai.call(provider, opts);
   return callClaude(settings, opts);
 }
 
 // --------------- estimate helpers ---------------
-export function analysisPlan(id, scope) {
+export function analysisPlan(id, scope, provider) {
   const meta = loadMeta(id), inv = loadInventory(id);
-  const digest = repoDigest(meta, inv, { scope });
+  const budget = freeai.byId(provider)?.budget;
+  const digest = repoDigest(meta, inv, { scope, ...(budget ? { maxChars: budget } : {}) });
   const files = inv.totals.codeFiles;
-  return { digest, calls: [{ inChars: digest.length + ANALYSIS_SYSTEM.length + 4000, outTokens: Math.min(14000, 3000 + files * 90), model: loadSettings().claudeModels.analysis }] };
+  return { digest, trimmed: /more files omitted/.test(digest) || (!!budget && digest.length >= budget * 0.9), calls: [{ inChars: digest.length + ANALYSIS_SYSTEM.length + 4000, outTokens: Math.min(14000, 3000 + files * 90), model: loadSettings().claudeModels.analysis }] };
 }
 
 export function lessonCalls(chars) {
@@ -114,23 +110,23 @@ function guardCap(provider, est, settings) {
 export function startAnalysis(id, { provider, scope = 'all', force = false }) {
   const settings = loadSettings();
   provider = provider || settings.provider;
-  const plan = analysisPlan(id, scope);
-  const est = usage.estimate(provider, plan.calls);
+  const plan = analysisPlan(id, scope, provider);
+  const est = freeai.isFree(provider) ? freeai.freeEstimate(provider, 1) : usage.estimate(provider, plan.calls);
   const blocked = force ? null : guardCap(provider, est, settings);
   if (blocked) return { error: blocked };
   const who = WHO[provider] || provider;
-  const job = newJob('analysis', id, [provider === 'opencode' ? 'Free model: no plan limit to check' : `Checking your ${who} limit`, 'Reading the repo', `${who[0].toUpperCase() + who.slice(1)} is mapping your app and planning lessons`, 'Checking the plan against your files', provider === 'opencode' ? 'Done (free, nothing counted against a plan)' : 'Measuring what it used']);
+  const job = newJob('analysis', id, [isFreeProvider(provider) ? 'Free AI: no plan limit to check' : `Checking your ${who} limit`, 'Reading the repo', `${who[0].toUpperCase() + who.slice(1)} is mapping your app and planning lessons`, 'Checking the plan against your files', isFreeProvider(provider) ? 'Saving' : 'Measuring what it used']);
   (async () => {
     try {
       step(job, 0);
       const before = await readLimits(provider, settings);
       usage.setSnapshot(provider, before);
-      step(job, 0, 'done', provider === 'opencode' ? '' : before?.weekly != null ? `weekly ${before.weekly}% used` : 'limit not reported');
+      step(job, 0, 'done', isFreeProvider(provider) ? '' : before?.weekly != null ? `weekly ${before.weekly}% used` : 'limit not reported');
       step(job, 1); step(job, 1, 'done', `${Math.round(plan.digest.length / 1000)}k characters`);
       step(job, 2);
-      const model = provider === 'codex' ? settings.codexModel || undefined : provider === 'opencode' ? undefined : settings.claudeModels.analysis;
+      const model = provider === 'codex' ? settings.codexModel || undefined : isFreeProvider(provider) ? undefined : settings.claudeModels.analysis;
       const r = await callAI(provider, settings, {
-        system: ANALYSIS_SYSTEM + '\n' + (LEVEL_TEXT[settings.level] || ''),
+        system: ANALYSIS_SYSTEM + '\n' + (LEVEL_TEXT[settings.level] || '') + (freeai.byId(provider)?.small ? '\nThis model has a small context: plan at most 16 lessons, at most 4 flows, and keep every text field short.' : ''),
         prompt: plan.digest, schema: ANALYSIS_SCHEMA, model, effort: provider === 'codex' ? 'medium' : 'medium',
         onModel: (m) => { job.steps[2].note = `using ${m}`; },
       });
@@ -144,8 +140,8 @@ export function startAnalysis(id, { provider, scope = 'all', force = false }) {
       step(job, 4);
       let after = r.usage?.limits;
       if (provider === 'claude') after = await readLimits(provider, settings) || after;
-      if (provider === 'opencode') {
-        analysis.used = { free: true };
+      if (isFreeProvider(provider)) {
+        analysis.used = { free: true, trimmed: plan.trimmed };
         writeJSON(path.join(projectDir(id), 'analysis.json'), analysis);
         step(job, 4, 'done', `${r.usage?.model || 'free model'}`);
         job.status = 'done';
@@ -252,7 +248,7 @@ export function startLesson(id, lessonId, { provider, force = false } = {}) {
   if (!src) return { error: 'Lesson not found' };
   const an = loadAnalysis(id);
   const numbered = src.lines.map((l, i) => `${String(src.lesson.startLine + i).padStart(4)} | ${l}`).join('\n');
-  const est = usage.estimate(provider, lessonCalls(numbered.length));
+  const est = freeai.isFree(provider) ? freeai.freeEstimate(provider, 1) : usage.estimate(provider, lessonCalls(numbered.length));
   const blocked = force ? null : guardCap(provider, est, settings);
   if (blocked) return { error: blocked };
   const who = WHO[provider] || provider;
@@ -264,7 +260,7 @@ export function startLesson(id, lessonId, { provider, force = false } = {}) {
       const prompt = `App: ${an.summary}\nStack: ${JSON.stringify(an.stack)}\nFlows through this file:\n${flows || '(none)'}\n` +
         `Other files in the app: ${Object.values(an.layers).flat().map((f) => f.path).slice(0, 80).join(', ')}\n\n` +
         `Lesson: ${src.lesson.title}. Goal: ${src.lesson.goal}\nFile: ${src.lesson.path} (lines ${src.lesson.startLine}-${src.lesson.startLine + src.lines.length - 1} of ${src.totalLines})\n\n${numbered}`;
-      const model = provider === 'codex' ? settings.codexModel || undefined : provider === 'opencode' ? undefined : settings.claudeModels.lesson;
+      const model = provider === 'codex' ? settings.codexModel || undefined : isFreeProvider(provider) ? undefined : settings.claudeModels.lesson;
       const r = await callAI(provider, settings, { system: LESSON_SYSTEM + '\n' + (LEVEL_TEXT[settings.level] || ''), prompt, schema: LESSON_SCHEMA, model, effort: 'low', onModel: (m) => { job.steps[0].note = `using ${m}`; } });
       usage.record({ provider, model, task: 'lesson', projectId: id, usage: r.usage });
       if (r.usage?.limits) usage.setSnapshot(provider, r.usage.limits);

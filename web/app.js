@@ -5,7 +5,8 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const view = $('#view');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const NAME = { claude: 'Claude', codex: 'ChatGPT', opencode: 'Free AI' };
+const NAME = new Proxy({ claude: 'Claude', codex: 'ChatGPT', opencode: 'OpenCode free' }, { get: (t, k) => t[k] || (S.catalog || []).find((p) => p.id === k)?.name || k });
+const isFreeId = (id) => (S.catalog || []).some((p) => p.id === id);
 const LANG_COLORS = ['#f0a541', '#82b8e8', '#a9cf86', '#d7a0e0', '#e46b5e', '#8fc0b8', '#c9b27c', '#9a9a9a'];
 
 async function api(method, url, body) {
@@ -17,7 +18,7 @@ async function api(method, url, body) {
 let toastT;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('in'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('in'), 3200); }
 
-const S = { state: null, project: null, projectId: null };
+const S = { state: null, project: null, projectId: null, catalog: null };
 
 // ---------------- top bar ----------------
 function pct(v) { return v == null ? '—' : (Math.round(v * 10) / 10) + '%'; }
@@ -33,6 +34,16 @@ function renderTop(tab) {
   const st = S.state; if (!st) return;
   const prov = st.settings.provider, ps = st.providers[prov];
   const u = ps?.usage;
+  if (isFreeId(prov)) {
+    const f = st.providers.free?.[prov];
+    const d = f?.usage?.daily;
+    $('#aiPill').innerHTML = f?.connected
+      ? `<span>${esc(NAME[prov])}</span><span class="sub mono">${d ? `${pct(d.usedPct)} of today` : 'free'}</span>`
+      : `<span class="err">${esc(NAME[prov])} not connected</span>`;
+    $('#aiPill').href = '#/connect/' + prov;
+    return;
+  }
+  $('#aiPill').href = '#/';
   $('#aiPill').innerHTML = ps?.loggedIn && prov === 'opencode'
     ? `<span>Free AI</span><span class="mono sub">${esc(ps.modelInfo?.name || '')}</span>`
     : ps?.loggedIn
@@ -46,6 +57,9 @@ async function route() {
   const m = h.match(/^\/p\/([^/]+)(?:\/(map|path|l)(?:\/([^/]+))?)?$/);
   try {
     if (!S.state) S.state = await api('GET', '/api/state');
+    if (!S.catalog) S.catalog = await api('GET', '/api/free/catalog');
+    const c = h.match(/^\/connect(?:\/([\w-]+))?$/);
+    if (c) { S.project = null; renderTop(); return renderConnect(c[1]); }
     if (!m) { S.project = null; renderTop(); return renderHome(); }
     const id = m[1];
     if (S.projectId !== id || !S.project) { S.project = await api('GET', `/api/projects/${id}`); S.projectId = id; }
@@ -65,21 +79,24 @@ async function refreshState(force) {
 }
 
 // ---------------- home ----------------
-function freeRow(st, settings) {
-  const s = st.opencode || { installed: false };
-  const sel = settings.provider === 'opencode';
-  let meta, extra = '';
-  if (!s.installed) {
-    meta = `No account or subscription needed. Unvibe downloads OpenCode (about 400 MB) into its own folder and uses its free models.`;
-    extra = `<button class="btn sm" id="ocInstall">Set up free AI</button>`;
-  } else if (!s.loggedIn) {
-    meta = `<span class="err">${esc(s.error || 'Not available right now.')}</span>`;
-  } else {
-    meta = `<span class="ok">● Ready</span> · ${esc(s.modelInfo?.name || s.model)}<div class="sub" style="margin-top:3px">Your code: ${esc(s.modelInfo?.data || '')}. <br><b style="color:var(--acc);font-weight:500">Experimental.</b> OpenCode's free models are often busy or limited and struggle with big repos. Fine for small projects; for anything bigger use Claude or ChatGPT.</div>`;
-  }
-  return `<label class="prow"><input type="radio" name="prov" value="opencode" ${sel ? 'checked' : ''} ${s.loggedIn ? '' : 'disabled'}>
-    <div><div class="nm">Free AI <span class="tag" style="color:var(--ok);border-color:var(--ok)">no subscription</span><span class="tag">experimental</span></div><div class="meta">${meta}</div></div>
-    <div>${extra}</div></label>`;
+function connectedFree(st) {
+  const f = st.providers.free || {};
+  const list = (S.catalog || []).filter((p) => f[p.id]?.connected).map((p) => p.id);
+  if (st.providers.opencode?.loggedIn) list.push('opencode');
+  return list;
+}
+function freeRows(st, set) {
+  const ids = connectedFree(st);
+  if (!ids.length) return '';
+  return `<div class="prov">${ids.map((id) => {
+    const f = st.providers.free?.[id] || {};
+    const d = f.usage?.daily;
+    const model = id === 'opencode' ? st.providers.opencode.modelInfo?.name : f.model;
+    return `<label class="prow"><input type="radio" name="prov" value="${id}" ${set.provider === id ? 'checked' : ''}>
+      <div><div class="nm">${esc(NAME[id])}<span class="tag" style="color:var(--ok);border-color:var(--ok)">free</span>${id === 'opencode' ? '<span class="tag">experimental</span>' : ''}</div>
+      <div class="meta"><span class="ok">● Connected</span> · <span class="mono">${esc(model || '')}</span>${d ? `<div class="lims"><span>Today</span><span class="bar${d.usedPct > 80 ? ' hi' : ''}"><i style="width:${Math.min(100, d.usedPct)}%"></i></span><span>${pct(d.usedPct)}</span></div>` : ''}</div></div>
+      <div><a class="btn sm" href="#/connect/${id}">Manage</a></div></label>`;
+  }).join('')}</div>`;
 }
 
 function provRow(p, st, settings) {
@@ -116,14 +133,19 @@ function renderHome() {
         <div class="urlin"><input id="src" placeholder="github.com/you/your-app  or  C:\\path\\to\\project" spellcheck="false" autocomplete="off"><button class="btn pri" id="scanBtn">Scan</button></div>
         <div class="sub" style="margin-top:6px">Scanning is free; it doesn't use AI. Public GitHub repos and folders on this computer work.</div>
         <div class="err" id="scanErr"></div></div>
-      <div class="field"><label class="k">AI (your own subscription)</label>
-        <div class="prov">${provRow('claude', st.providers, set)}${provRow('codex', st.providers, set)}${freeRow(st.providers, set)}</div>
+      <div class="field"><label class="k">AI subscription you already have</label>
+        <div class="prov">${provRow('claude', st.providers, set)}${provRow('codex', st.providers, set)}</div>
         <div class="inline" style="margin-top:8px"><span class="sub">Sign-in happens on Claude's or OpenAI's own page. Unvibe never sees your password.</span><button class="link" id="refreshAI">Refresh</button></div></div>
+      <div class="field"><label class="k">No subscription? Use a free AI</label>
+        ${freeRows(st, set)}
+        <div style="margin-top:8px"><a class="btn${connectedFree(st).length ? '' : ' pri'}" href="#/connect">${connectedFree(st).length ? 'Connect another free AI' : 'Connect a free AI'} →</a></div>
+        <div class="sub" style="margin-top:6px">Gemini, Groq, NVIDIA, OpenRouter, or AI on your own computer (Ollama, LM Studio). Step-by-step help included.</div></div>
       <div class="field"><label class="k">Where you're starting</label>
         <div class="seg" id="level">${[['new', 'Never written code'], ['read', 'I can read some code'], ['write', 'I write code']].map(([v, t]) => `<button data-v="${v}" class="${set.level === v ? 'on' : ''}">${t}</button>`).join('')}</div>
         <div class="sub" style="margin-top:6px">Changes how much the explanations assume.</div></div>
-      <div class="field"><label class="k" for="cap">Safety stop</label>
+      <div class="field"><label class="k" for="cap">Safety stop (subscriptions)</label>
         <div class="inline"><span class="muted">Don't start AI work that would push my weekly limit past</span><input class="numin" id="cap" type="number" min="5" max="100" value="${set.weeklyCap}"><span class="muted">%</span></div></div>
+      <div class="sub">Unvibe runs on this computer while you use it. <button class="link" id="quit">Stop Unvibe</button></div>
     </div>
     <div class="right">
       <div class="k" style="margin-bottom:10px">Your projects</div>
@@ -144,12 +166,6 @@ function renderHome() {
   $('#scanBtn').onclick = doScan;
   $('#src').onkeydown = (e) => { if (e.key === 'Enter') doScan(); };
   $('#refreshAI').onclick = async () => { await refreshState(true); renderHome(); };
-  const oci = $('#ocInstall');
-  if (oci) oci.onclick = async (e) => {
-    e.preventDefault(); oci.disabled = true; oci.textContent = 'Downloading… (1–3 min)';
-    try { await api('POST', '/api/providers/opencode/install'); await refreshState(true); toast('Free AI is ready.'); renderHome(); }
-    catch (er) { toast(er.message); oci.disabled = false; oci.textContent = 'Set up free AI'; }
-  };
   $$('[data-login]').forEach((b) => b.onclick = async (e) => {
     e.preventDefault();
     const r = await api('POST', `/api/providers/${b.dataset.login}/login`);
@@ -165,6 +181,11 @@ function renderHome() {
     $$('#level button').forEach((x) => x.classList.toggle('on', x === b));
     S.state.settings = await api('POST', '/api/settings', { level: b.dataset.v });
   };
+  $('#quit').onclick = async () => {
+    if (!confirm('Stop Unvibe? Your progress is saved. Open it again from the Unvibe icon on your desktop.')) return;
+    await api('POST', '/api/quit').catch(() => {});
+    view.innerHTML = '<div class="empty"><h2 style="font-size:18px;margin:0 0 6px">Unvibe stopped.</h2><p class="muted">You can close this tab. Open it again from the Unvibe icon on your desktop.</p></div>';
+  };
   $('#cap').onchange = async (e) => { const v = Math.max(5, Math.min(100, +e.target.value || 80)); S.state.settings = await api('POST', '/api/settings', { weeklyCap: v }); };
 }
 
@@ -179,11 +200,16 @@ function langBlock(inv) {
 function estimateCard(est, scope) {
   const e = est[scope], set = S.state.settings;
   if (e.free) {
-    const m = S.state.providers.opencode?.modelInfo;
+    const oc = e.provider === 'opencode';
+    const m = oc ? S.state.providers.opencode?.modelInfo?.name : S.state.providers.free?.[e.provider]?.model;
+    const d = e.daily;
     return `<div class="est">
       <div class="k" style="margin-bottom:6px">Before anything is spent</div>
-      <div class="big">Free <small>no subscription used · ${esc(m?.name || 'free model')}</small></div>
-      <p class="muted" style="font-size:12.8px;margin:8px 0 0">Runs on OpenCode's free models. They can be slow, can be busy, and are less accurate on big repos than Claude or ChatGPT. Your code: ${esc(m?.data || 'see OpenCode’s terms')}.</p>
+      <div class="big">Free <small>${esc(NAME[e.provider])} · ${esc(m || 'free model')} · ${e.requests || 1} request</small></div>
+      ${d ? `<div class="meter"><i class="used" style="width:${d.usedPct}%"></i><i class="add" style="left:${d.usedPct}%;width:${Math.max(0.6, d.jobPct)}%"></i></div>
+        <div class="mlab"><span>today ${pct(d.usedPct)} of ${d.limit.toLocaleString()} free requests</span><span>this ≈ <b>${pct(d.jobPct)}</b></span></div>` : ''}
+      <p class="muted" style="font-size:12.8px;margin:8px 0 0">${oc ? 'Runs on OpenCode’s free models. They are often busy or limited.' : `Uses your free ${esc(NAME[e.provider])} allowance; no subscription needed.`}
+      ${e.trimmed ? ' <b style="color:var(--acc);font-weight:500">This repo is bigger than this AI can read at once, so it gets a shortened overview.</b> Gemini or NVIDIA can read much more.' : ''}</p>
       <div class="seg" id="scope" style="margin-top:12px"><button data-s="all" class="${scope === 'all' ? 'on' : ''}">Whole repo</button><button data-s="core" class="${scope === 'core' ? 'on' : ''}">Skip tests, docs, styles</button></div>
       <div class="inline" style="margin-top:14px"><button class="btn pri" id="go">Analyze for free</button><a class="link" href="#/">Change AI</a></div>
       <div class="err" id="goErr" style="margin-top:8px"></div></div>`;
@@ -204,7 +230,8 @@ function estimateCard(est, scope) {
 
 function renderOverview() {
   const p = S.project, inv = p.inventory;
-  const prov = S.state.providers[S.state.settings.provider];
+  const pid = S.state.settings.provider;
+  const prov = isFreeId(pid) ? { loggedIn: !!S.state.providers.free?.[pid]?.connected } : S.state.providers[pid];
   let scope = 'all';
   view.innerHTML = `<div class="over">
     <div class="left">
@@ -220,7 +247,7 @@ function renderOverview() {
   $('#del').onclick = async () => { if (!confirm('Remove this project from Unvibe? Your repo is not touched.')) return; await api('DELETE', `/api/projects/${p.meta.id}`); S.state = null; location.hash = '#/'; };
   const right = $('#ovRight');
   if (!inv.totals.codeFiles) { right.innerHTML = `<div class="muted">No code found in this repo. Check the URL or folder.</div>`; return; }
-  if (!prov?.loggedIn) { right.innerHTML = `<div class="est"><div class="big" style="font-size:18px">Connect an AI first</div><p class="muted">Sign in to Claude or ChatGPT on the start page, or set up the free AI (no subscription needed).</p><a class="btn pri" href="#/">Go to sign-in</a></div>`; return; }
+  if (!prov?.loggedIn) { right.innerHTML = `<div class="est"><div class="big" style="font-size:18px">Connect an AI first</div><p class="muted">Sign in to Claude or ChatGPT, or connect a free AI. No subscription needed.</p><div class="inline"><a class="btn pri" href="#/connect">Connect a free AI</a><a class="btn" href="#/">Sign in to a subscription</a></div></div>`; return; }
   const draw = () => {
     right.innerHTML = estimateCard(p.estimates, scope);
     $('#scope').onclick = (e) => { const b = e.target.closest('button'); if (b) { scope = b.dataset.s; draw(); } };
@@ -295,7 +322,7 @@ function renderPath() {
       <div class="sub" style="margin-bottom:6px">Things in your code to understand before you ship.</div>
       ${an.findings.length ? an.findings.map((f) => `<div class="flag"><div class="h"><i class="${esc(f.kind)}">${esc(f.kind)}</i>${esc(f.title)}</div><div class="w">${esc(f.path)}</div><p>${esc(f.detail)}</p></div>`).join('') : '<div class="flag"><p>Nothing flagged from the overview.</p></div>'}
       ${topC.length ? `<div class="gl" style="margin-top:18px"><div class="k" style="margin-bottom:4px">Concepts in your code</div>${topC.map(([c, n]) => `<div class="row"><span>${esc(c)}</span><span>${n} lesson${n > 1 ? 's' : ''}</span></div>`).join('')}</div>` : ''}
-      <div class="sub" style="margin-top:18px">Analyzed with ${an.provider === 'opencode' ? `free AI (${esc(an.model)})` : NAME[an.provider] || an.provider}${an.used?.actualWeekly != null ? ` · used ${an.used.actualWeekly}% of weekly` : ''}.</div>
+      <div class="sub" style="margin-top:18px">Analyzed with ${an.used?.free ? `${esc(NAME[an.provider])} (${esc(an.model)}, free)` : NAME[an.provider] || an.provider}${an.used?.actualWeekly != null ? ` · used ${an.used.actualWeekly}% of weekly` : ''}.</div>
       <div style="margin-top:8px"><button class="link" id="reanalyze">Analyze again</button></div>
     </aside></div>`;
   $('#reanalyze').onclick = async () => {
@@ -424,8 +451,8 @@ async function renderWork(lid) {
     const ex = $('#ex');
     if (!detail) {
       const e = L.estimate;
-      ex.innerHTML = `<div class="explain-cta"><div class="k">Explanations</div><div class="big">${e.free ? 'Free' : `≈ ${e.weekly}% of your weekly ${NAME[e.provider]} limit`}</div>
-        <p class="muted" style="margin:6px 0 12px;font-size:12.8px">${e.free ? 'The free model' : NAME[e.provider]} reads this part and explains every block: what it does, why it's here, what breaks without it. It also unlocks Fill gaps, Recall and the checkpoint questions.</p>
+      ex.innerHTML = `<div class="explain-cta"><div class="k">Explanations</div><div class="big">${e.free ? `Free <span class="sub" style="font-weight:400">· ${esc(NAME[e.provider])}${e.daily ? ` · ≈ ${pct(e.daily.jobPct)} of today` : ''}</span>` : `≈ ${e.weekly}% of your weekly ${NAME[e.provider]} limit`}</div>
+        <p class="muted" style="margin:6px 0 12px;font-size:12.8px">${e.free ? esc(NAME[e.provider]) : NAME[e.provider]} reads this part and explains every block: what it does, why it's here, what breaks without it. It also unlocks Fill gaps, Recall and the checkpoint questions.</p>
         <button class="btn pri" id="explain">Explain this part</button><div class="err" id="exErr" style="margin-top:8px"></div></div>
         <p class="sub" style="margin-top:14px">You can start typing in Copy mode right away.</p>`;
       $('#explain').onclick = () => explain(false);
@@ -490,6 +517,116 @@ async function renderWork(lid) {
   window.__unvibeEditor = ED;
   ED.after();
   setTimeout(() => $('#ed').focus(), 30);
+}
+
+// ---------------- connect a free AI ----------------
+const GROUPS_FREE = [
+  ['Free, no card needed', ['gemini', 'groq', 'nvidia', 'openrouter']],
+  ['Runs on your own computer', ['ollama', 'lmstudio']],
+  ['Other', ['nyo', 'huggingface', 'custom', 'opencode']],
+];
+function renderConnect(sel) {
+  const st = S.state, f = st.providers.free || {};
+  const cat = Object.fromEntries(S.catalog.map((p) => [p.id, p]));
+  cat.opencode = { id: 'opencode', name: 'OpenCode free models', group: 'other', kind: 'opencode', tagline: 'No sign-up at all. Often busy or limited.' };
+  sel = sel && cat[sel] ? sel : (connectedFree(st)[0] || 'gemini');
+  const dot = (id) => {
+    if (id === 'opencode') return st.providers.opencode?.loggedIn ? '<i class="cd on" title="Ready"></i>' : '<i class="cd"></i>';
+    const x = f[id] || {};
+    if (x.connected) return '<i class="cd on" title="Connected"></i>';
+    if (cat[id].kind === 'local' && x.running) return '<i class="cd run" title="Running, not connected"></i>';
+    return '<i class="cd"></i>';
+  };
+  view.innerHTML = `<div class="conn">
+    <aside class="clist">
+      <div style="padding:0 16px 12px"><a class="link" href="#/">← Back</a><h2 style="margin:10px 0 2px;font-size:17px">Connect a free AI</h2><div class="sub">Pick one. Each has step-by-step help.</div></div>
+      ${GROUPS_FREE.map(([g, ids]) => `<div class="k" style="padding:12px 16px 4px">${g}</div>${ids.map((id) => `<a class="citem ${id === sel ? 'on' : ''}" href="#/connect/${id}">${dot(id)}<div><div class="cn">${esc(cat[id].name)}${st.settings.provider === id ? ' <span class="tag" style="color:var(--acc);border-color:var(--acc-line)">in use</span>' : ''}</div><div class="ct">${esc(cat[id].tagline)}</div></div></a>`).join('')}`).join('')}
+    </aside>
+    <section class="cdetail" id="cd"></section></div>`;
+  renderConnectDetail(cat[sel]);
+}
+
+function renderConnectDetail(p) {
+  const st = S.state, x = st.providers.free?.[p.id] || {};
+  const inUse = st.settings.provider === p.id;
+  const el = $('#cd');
+  const facts = p.kind === 'opencode' ? '' : `<dl class="facts2">
+    <dt>You need</dt><dd>${esc(p.needs)}</dd><dt>Free allowance</dt><dd>${esc(p.free)}</dd><dt>Your code</dt><dd>${esc(p.privacy)}</dd></dl>`;
+  const connectedBox = () => `<div class="okbox">
+      <div><b>● Connected</b> · model <select id="mdl" class="sel">${[...new Set([x.model, ...(x.models || [])])].filter(Boolean).map((m) => `<option ${m === x.model ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>
+      ${x.keyMasked ? `<span class="sub mono" style="margin-left:8px">key ${esc(x.keyMasked)}</span>` : ''}</div>
+      ${x.usage?.daily ? `<div class="lims" style="max-width:360px"><span>Today</span><span class="bar"><i style="width:${Math.min(100, x.usage.daily.usedPct)}%"></i></span><span>${pct(x.usage.daily.usedPct)}</span></div>` : ''}
+      <div class="inline" style="margin-top:10px">${inUse ? '<span class="btn" style="cursor:default">✓ Unvibe is using this AI</span>' : '<button class="btn pri" id="use">Use this AI</button>'}<a class="btn" href="#/">Done</a><button class="link" id="disc" style="color:var(--dim)">Disconnect</button></div>
+    </div>`;
+  const stepsList = (extraFirst) => `<ol class="steps2">${p.steps.map((t, i) => `<li><span>${esc(t)}</span>${i === 0 && extraFirst ? extraFirst : ''}</li>`).join('')}</ol>`;
+  let body = '';
+  if (p.kind === 'key') {
+    body = stepsList(`<a class="btn sm" href="${esc(p.keyUrl)}" target="_blank" rel="noopener">${esc(p.keyUrlLabel)} ↗</a>`) +
+      (x.connected ? connectedBox() : `<div class="keybox"><label class="k" for="key">Paste your key</label>
+        <div class="urlin"><input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="${esc(p.keyPrefix || '')}…"><button class="icon" id="show" title="Show or hide">show</button><button class="btn pri" id="go">Connect</button></div>
+        <div class="sub" style="margin-top:6px">Saved only on this computer, in Unvibe’s data folder. It is sent only to ${esc(p.name)}.</div>
+        <div id="cmsg" style="margin-top:8px"></div></div>`);
+  } else if (p.kind === 'custom') {
+    body = (x.connected ? connectedBox() : `<div class="keybox">
+        <label class="k">Server address</label><input class="tin" id="base" placeholder="http://localhost:8080/v1" value="${esc(x.baseUrl || '')}">
+        <label class="k" style="margin-top:10px">API key (if it needs one)</label><input class="tin" id="key" type="password" autocomplete="off">
+        <label class="k" style="margin-top:10px">Model name</label><input class="tin" id="mname" placeholder="e.g. qwen2.5-coder-7b-instruct">
+        <div style="margin-top:12px"><button class="btn pri" id="go">Connect</button></div><div id="cmsg" style="margin-top:8px"></div></div>`);
+  } else if (p.kind === 'local') {
+    const running = x.running;
+    const installed = x.models || [];
+    body = stepsList(`<a class="btn sm" href="${esc(p.downloadUrl)}" target="_blank" rel="noopener">${esc(p.keyUrlLabel)} ↗</a>`) +
+      `<div class="keybox"><div class="inline"><span>${running ? `<b class="okc">● ${esc(p.name)} is running</b> · ${installed.length} model${installed.length === 1 ? '' : 's'} installed` : `<b class="err">○ ${esc(p.name)} isn’t running</b> <span class="sub">Install it and open it, then:</span>`}</span><button class="btn sm" id="recheck">Check again</button></div>
+      ${running && p.recommended ? `<div style="margin-top:12px"><div class="k" style="margin-bottom:6px">Recommended models</div>${p.recommended.map((m) => `<div class="mrow"><div><span class="mono">${esc(m.id)}</span> <span class="sub">${esc(m.size)} · ${esc(m.note)}</span></div>${installed.includes(m.id) ? '<span class="okc">installed</span>' : `<button class="btn sm" data-pull="${esc(m.id)}">Download model</button>`}</div>`).join('')}<div id="pullMsg" class="sub" style="margin-top:6px"></div></div>` : ''}
+      ${running && installed.length ? (x.connected ? connectedBox() : `<div style="margin-top:14px" class="inline"><label class="k" for="mdl2">Model</label><select id="mdl2" class="sel">${installed.map((m) => `<option ${p.recommended?.some((r) => r.id === m) ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select><button class="btn pri" id="go">Connect</button></div><div id="cmsg" style="margin-top:8px"></div>`) : ''}
+      ${x.problem ? `<div class="err" style="margin-top:8px">${esc(x.problem)}</div>` : ''}</div>`;
+  } else if (p.kind === 'opencode') {
+    const oc = st.providers.opencode || {};
+    body = `<p class="muted">Unvibe downloads OpenCode (about 400 MB) into its own folder and uses OpenCode’s free models. No account, no key.</p>
+      <p class="muted"><b style="color:var(--acc);font-weight:500">Experimental.</b> In testing, its free limit ran out after a few requests and big prompts failed. Use it only for tiny projects; Gemini or Groq work much better.</p>
+      <div class="keybox">${!oc.installed ? '<button class="btn pri" id="ocInstall">Set up OpenCode</button>' : oc.loggedIn ? `<b class="okc">● Ready</b> · ${esc(oc.modelInfo?.name || oc.model || '')}<div class="inline" style="margin-top:10px">${inUse ? '<span class="btn" style="cursor:default">✓ Unvibe is using this AI</span>' : '<button class="btn pri" id="use">Use this AI</button>'}</div>` : `<span class="err">${esc(oc.error || 'Not available right now.')}</span>`}<div id="cmsg" style="margin-top:8px"></div></div>`;
+  }
+  el.innerHTML = `<div class="cwrap"><h2>${esc(p.name)}</h2><p class="muted" style="margin:2px 0 14px">${esc(p.tagline)}</p>${facts}${body}</div>`;
+
+  const msg = (t, bad) => { const m = $('#cmsg'); if (m) m.innerHTML = `<span class="${bad ? 'err' : 'okc'}">${esc(t)}</span>`; };
+  const after = async (text) => { toast(text); await refreshState(true); renderConnect(p.id); };
+  const doConnect = async () => {
+    const b = $('#go'); if (!b) return;
+    const payload = p.kind === 'local' ? { model: $('#mdl2')?.value } : p.kind === 'custom' ? { baseUrl: $('#base').value, key: $('#key').value, model: $('#mname').value } : { key: $('#key').value };
+    b.disabled = true; b.textContent = 'Checking…'; msg('Testing with a tiny request…');
+    try { const r = await api('POST', `/api/free/${p.id}/connect`, payload); await after(`Connected to ${p.name} (${r.model}). Unvibe will use it.`); }
+    catch (e) { msg(e.message, true); b.disabled = false; b.textContent = 'Connect'; }
+  };
+  const go = $('#go'); if (go) go.onclick = doConnect;
+  const key = $('#key');
+  if (key && p.kind === 'key') {
+    key.focus();
+    key.addEventListener('paste', () => setTimeout(() => { if (key.value.trim().length > 15) doConnect(); }, 50)); // paste = connect
+    key.onkeydown = (e) => { if (e.key === 'Enter') doConnect(); };
+    $('#show').onclick = () => { key.type = key.type === 'password' ? 'text' : 'password'; $('#show').textContent = key.type === 'password' ? 'show' : 'hide'; };
+  }
+  const use = $('#use'); if (use) use.onclick = async () => { S.state.settings = await api('POST', '/api/settings', { provider: p.id }); await after(`Unvibe will use ${p.name}.`); };
+  const disc = $('#disc'); if (disc) disc.onclick = async () => { if (!confirm(`Disconnect ${p.name}? The saved key is deleted from this computer.`)) return; await api('POST', `/api/free/${p.id}/disconnect`); await after(`${p.name} disconnected.`); };
+  const mdl = $('#mdl'); if (mdl) mdl.onchange = async () => { await api('POST', `/api/free/${p.id}/model`, { model: mdl.value }); await after(`Model changed to ${mdl.value}.`); };
+  const re = $('#recheck'); if (re) re.onclick = async () => { re.disabled = true; re.textContent = 'Checking…'; await refreshState(true); renderConnect(p.id); };
+  $$('[data-pull]').forEach((b) => b.onclick = async () => {
+    $$('[data-pull]').forEach((x) => { x.disabled = true; });
+    const r = await api('POST', '/api/free/ollama/pull', { model: b.dataset.pull });
+    const tick = async () => {
+      const j = await api('GET', `/api/jobs/${r.job.id}`);
+      $('#pullMsg').textContent = `${b.dataset.pull}: ${j.steps[0].note || ''}`;
+      if (j.status === 'running') return setTimeout(tick, 1000);
+      if (j.status === 'error') { $('#pullMsg').innerHTML = `<span class="err">${esc(j.error)}</span>`; $$('[data-pull]').forEach((x) => { x.disabled = false; }); return; }
+      await after(`${b.dataset.pull} downloaded. Now press Connect.`);
+    };
+    tick();
+  });
+  const oci = $('#ocInstall');
+  if (oci) oci.onclick = async () => {
+    oci.disabled = true; oci.textContent = 'Downloading… (1–3 min)';
+    try { await api('POST', '/api/providers/opencode/install'); await after('OpenCode is ready.'); }
+    catch (er) { msg(er.message, true); oci.disabled = false; oci.textContent = 'Set up OpenCode'; }
+  };
 }
 
 route();

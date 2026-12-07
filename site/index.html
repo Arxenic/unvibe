@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Unvibe: learn the app your AI built</title>
+<meta name="description" content="Unvibe turns your own project into a step-by-step coding course. Free, runs on your computer.">
+<link rel="icon" href="assets/unvibe-256.png">
+<style>
+:root{
+  --bg:#0e0f11; --panel:#141519; --line:#25272d; --line2:#30333a;
+  --ink:#e8e5de; --mute:#a19e96; --dim:#6c6b67; --acc:#f0a541; --acc-soft:rgba(240,165,65,.12); --ok:#8fc088;
+  --sans:"IBM Plex Sans","Segoe UI",system-ui,sans-serif; --mono:"JetBrains Mono","Cascadia Code",Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--sans)}
+a{color:inherit}
+.wrap{max-width:1080px;margin:0 auto;padding:0 28px}
+header{display:flex;align-items:center;justify-content:space-between;padding:22px 0}
+.brand{font:500 18px var(--mono);letter-spacing:-.02em;text-decoration:none;display:flex;align-items:center;gap:10px}
+.brand img{width:26px;height:26px}
+.brand b{color:var(--acc);font-weight:500}
+header nav a{color:var(--mute);text-decoration:none;font-size:14px;margin-left:22px}
+header nav a:hover{color:var(--ink)}
+.hero{display:grid;grid-template-columns:1.15fr .85fr;gap:56px;align-items:end;padding:56px 0 40px}
+h1{font-size:46px;line-height:1.08;letter-spacing:-.025em;margin:0 0 18px;font-weight:600}
+h1 em{font-style:normal;color:var(--acc)}
+.lead{font-size:18px;color:var(--mute);margin:0;max-width:34em}
+.get{border:1px solid var(--line2);border-radius:10px;padding:22px;background:var(--panel)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:13px 20px;border-radius:7px;font:600 15px var(--sans);text-decoration:none;border:1px solid var(--line2);cursor:pointer;color:var(--ink);background:#1b1c21}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#1a1307;width:100%}
+.btn.pri:hover{filter:brightness(1.07)}
+.btn:hover{border-color:var(--dim)}
+.get .small{font-size:13px;color:var(--dim);margin-top:10px}
+.get .row{display:flex;gap:10px;margin-top:12px}
+.get .row .btn{flex:1;font-weight:500;font-size:14px;padding:10px 12px}
+.cmd{display:flex;align-items:center;gap:8px;margin-top:8px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font:12.5px var(--mono);color:var(--mute);overflow:hidden}
+.cmd code{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cmd button{background:none;border:0;color:var(--acc);font:12px var(--sans);cursor:pointer}
+.shot{margin:8px 0 0;border:1px solid var(--line2);border-radius:10px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.45)}
+.shot img{display:block;width:100%;height:auto}
+.cap{font-size:13px;color:var(--dim);margin-top:10px}
+section{padding:72px 0 0}
+h2{font-size:26px;letter-spacing:-.015em;margin:0 0 8px;font-weight:600}
+.sub{color:var(--mute);margin:0 0 28px;max-width:40em}
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:0;border-top:1px solid var(--line)}
+.steps div{padding:18px 22px 4px 0}
+.steps b{display:block;font:500 13px var(--mono);color:var(--acc);margin-bottom:6px}
+.steps h3{margin:0 0 6px;font-size:16px;font-weight:600}
+.steps p{margin:0;color:var(--mute);font-size:14.5px}
+.ais{display:grid;grid-template-columns:repeat(2,1fr);gap:0 40px}
+.ai{display:grid;grid-template-columns:150px 1fr;gap:12px;padding:13px 0;border-top:1px solid var(--line);font-size:14.5px}
+.ai span{color:var(--mute)}
+.ai .tag{font:11px var(--mono);color:var(--ok);margin-left:6px}
+.faq{display:grid;grid-template-columns:repeat(2,1fr);gap:8px 40px}
+.faq div{padding:14px 0;border-top:1px solid var(--line)}
+.faq h3{font-size:15.5px;margin:0 0 4px;font-weight:600}
+.faq p{margin:0;color:var(--mute);font-size:14.5px}
+.install-help{border:1px solid var(--line2);border-radius:10px;padding:22px 24px;background:var(--panel);display:none}
+.install-help.on{display:block}
+.install-help ol{margin:10px 0 0;padding-left:20px;color:var(--mute)}
+.install-help li{margin:6px 0}
+.install-help b{color:var(--ink)}
+footer{margin-top:80px;padding:26px 0 40px;border-top:1px solid var(--line);color:var(--dim);font-size:13px;display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:28px;padding-top:28px}
+  h1{font-size:34px}
+  .steps,.ais,.faq{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="brand" href="./"><img src="assets/unvibe-256.png" alt="">un<b>vibe</b></a>
+    <nav><a href="#how">How it works</a><a href="#ai">Free AI</a><a href="#faq">Questions</a><a href="https://github.com/Arxenic/unvibe">GitHub</a></nav>
+  </header>
+
+  <div class="hero">
+    <div>
+      <h1>Your AI built the app.<br><em>Now learn how it works.</em></h1>
+      <p class="lead">Unvibe turns your own project into a step-by-step course. You rebuild it by hand, from the database to the screen, with every line explained in plain words.</p>
+    </div>
+    <div class="get" id="get">
+      <a class="btn pri" id="dl" href="Unvibe-Setup.cmd" download>Download Unvibe for Windows</a>
+      <div class="small" id="osnote">Free. Windows 10 or 11. About 1 minute to set up. No admin rights needed.</div>
+      <div class="row">
+        <a class="btn" href="unvibe://open" id="open">Open Unvibe</a>
+        <a class="btn" href="#install">Install help</a>
+      </div>
+      <div class="small">“Open Unvibe” works once it’s installed. You can also use the Unvibe icon on your desktop.</div>
+    </div>
+  </div>
+
+  <div class="install-help" id="install">
+    <h2 style="font-size:19px">After you click Download</h2>
+    <ol>
+      <li>Open the file <b>Unvibe-Setup.cmd</b> from your downloads (click it in the browser’s download bar).</li>
+      <li>If your browser asks, choose <b>Keep</b>. If Windows shows <b>“Windows protected your PC”</b>, click <b>More info</b>, then <b>Run anyway</b>. This appears for new apps that aren’t signed yet.</li>
+      <li>A black window shows the setup for about a minute. Unvibe then opens in your browser by itself.</li>
+      <li>Next time, double-click the <b>Unvibe</b> icon on your desktop, or press <b>Open Unvibe</b> on this page.</li>
+    </ol>
+    <p style="color:var(--dim);font-size:14px;margin:14px 0 4px">Prefer not to run a downloaded file? Open <b style="color:var(--mute)">PowerShell</b> and paste this instead:</p>
+    <div class="cmd"><code id="ps">irm https://arxenic.github.io/unvibe/install.ps1 | iex</code><button data-copy="ps">Copy</button></div>
+    <p style="color:var(--dim);font-size:14px;margin:14px 0 4px">On a Mac or Linux (early, not tested yet): install <a href="https://nodejs.org">Node.js</a>, then run:</p>
+    <div class="cmd"><code id="npx">npx github:Arxenic/unvibe</code><button data-copy="npx">Copy</button></div>
+  </div>
+
+  <div class="shot"><img src="assets/workbench.png" alt="The Unvibe workbench: your real code shown faintly, typed over line by line, with an explanation of each part on the right" width="1280" height="740"></div>
+  <div class="cap">The workbench, on a real project. Your code is shown faintly and you type over it; the right side explains what each part does, why it’s there, and what breaks without it.</div>
+
+  <section id="how">
+    <h2>How it works</h2>
+    <p class="sub">No GitHub knowledge needed. If you can open a link, you can use it.</p>
+    <div class="steps">
+      <div><b>1</b><h3>Install once</h3><p>Download, open the file, wait a minute. Unvibe opens in your browser and runs on your own computer.</p></div>
+      <div><b>2</b><h3>Connect an AI</h3><p>Use a subscription you already have, or a free AI. Unvibe walks you through it step by step.</p></div>
+      <div><b>3</b><h3>Add your project</h3><p>Paste the link to your app’s code (from Lovable, Bolt, Cursor, GitHub…) or pick a folder.</p></div>
+      <div><b>4</b><h3>Rebuild it by hand</h3><p>Follow the lessons in build order: database, server, screens. Type it, understand it, answer the checkpoint.</p></div>
+    </div>
+  </section>
+
+  <section id="ai">
+    <h2>Works with free AI</h2>
+    <p class="sub">No subscription? Connect one of these inside Unvibe. Each has a guide, and you only paste a key and press Connect.</p>
+    <div class="ais">
+      <div class="ai"><b>Google Gemini<span class="tag">free</span></b><span>Best free choice. Needs a Google account, no card.</span></div>
+      <div class="ai"><b>Groq<span class="tag">free</span></b><span>Very fast. About 1,000 requests a day.</span></div>
+      <div class="ai"><b>NVIDIA<span class="tag">free</span></b><span>Strong open models. Free for learning.</span></div>
+      <div class="ai"><b>OpenRouter<span class="tag">free</span></b><span>Many free models, 50 requests a day.</span></div>
+      <div class="ai"><b>Ollama<span class="tag">free</span></b><span>Runs on your computer. Private, needs a decent PC.</span></div>
+      <div class="ai"><b>LM Studio<span class="tag">free</span></b><span>Desktop app for running AI on your computer.</span></div>
+      <div class="ai"><b>Claude, ChatGPT</b><span>Use the subscription you already pay for.</span></div>
+      <div class="ai"><b>Others</b><span>NYO, Hugging Face, or any OpenAI-compatible server.</span></div>
+    </div>
+  </section>
+
+  <section id="faq">
+    <h2>Questions</h2>
+    <div class="faq">
+      <div><h3>Is it really free?</h3><p>Yes. Unvibe is free. The AI is either free (see above) or a subscription you already have.</p></div>
+      <div><h3>Does my code leave my computer?</h3><p>Unvibe runs on your computer. Only the parts it explains are sent to the AI you choose. With Ollama or LM Studio, nothing leaves your computer.</p></div>
+      <div><h3>Which apps does it understand?</h3><p>Any stack: Next.js, React, Laravel, Django, Astro, Express, plain HTML and more. The AI reads your project and decides what to teach.</p></div>
+      <div><h3>How do I remove it?</h3><p>Windows Settings → Apps → Installed apps → Unvibe → Uninstall.</p></div>
+    </div>
+  </section>
+
+  <footer><span>Unvibe · free and open</span><span><a href="https://github.com/Arxenic/unvibe">Source on GitHub</a></span></footer>
+</div>
+<script>
+const isWin = /Windows/i.test(navigator.userAgent);
+if (!isWin) {
+  document.getElementById('dl').textContent = 'Get Unvibe';
+  document.getElementById('dl').removeAttribute('download');
+  document.getElementById('dl').href = '#install';
+  document.getElementById('osnote').textContent = 'The one-click installer is for Windows. On a Mac or Linux, see the steps below.';
+  document.getElementById('install').classList.add('on');
+}
+document.getElementById('dl').addEventListener('click', () => {
+  if (isWin) setTimeout(() => { document.getElementById('install').classList.add('on'); location.hash = 'install'; }, 400);
+});
+document.querySelectorAll('[href="#install"]').forEach((a) => a.addEventListener('click', () => document.getElementById('install').classList.add('on')));
+document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => {
+  navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent).then(() => { b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1500); });
+}));
+</script>
+</body>
+</html>

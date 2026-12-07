@@ -74,6 +74,34 @@ function gitError(e, url) {
   return new Error('git clone failed: ' + msg.trim().split('\n').slice(-2).join(' ').slice(0, 300));
 }
 
+let gitOk = null;
+function gitAvailable() {
+  if (gitOk !== null) return gitOk;
+  try { execFileSync('git', ['--version'], { stdio: 'ignore', timeout: 10_000, windowsHide: true }); gitOk = true; } catch { gitOk = false; }
+  return gitOk;
+}
+
+// No Git on this computer: download the repo as a .zip from GitHub (public repos) and unpack it.
+async function downloadZip(owner, name, dest) {
+  const url = `https://codeload.github.com/${owner}/${name}/zip/HEAD`;
+  const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(300_000) });
+  if (res.status === 404) throw new Error(`Couldn't download ${owner}/${name}. It's private or the URL is wrong. For private repos, install Git and the GitHub CLI, or download the project yourself and scan the folder.`);
+  if (!res.ok) throw new Error(`GitHub download failed (${res.status}).`);
+  const tmp = dest + '.zip';
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.writeFileSync(tmp, Buffer.from(await res.arrayBuffer()));
+  const unpack = dest + '.unpack';
+  fs.rmSync(unpack, { recursive: true, force: true }); fs.mkdirSync(unpack, { recursive: true });
+  try {
+    if (process.platform === 'linux') execFileSync('unzip', ['-q', tmp, '-d', unpack], { windowsHide: true });
+    else execFileSync('tar', ['-xf', tmp, '-C', unpack], { windowsHide: true }); // Windows 10+ and macOS tar read .zip
+  } catch (e) { throw new Error('Could not unpack the download: ' + String(e.message || e).slice(0, 200)); }
+  const inner = fs.readdirSync(unpack);
+  fs.rmSync(dest, { recursive: true, force: true });
+  fs.renameSync(inner.length === 1 ? path.join(unpack, inner[0]) : unpack, dest);
+  fs.rmSync(unpack, { recursive: true, force: true }); fs.rmSync(tmp, { force: true });
+}
+
 function cloneRepo(src) {
   const { url, name, owner } = normalizeGitUrl(src);
   const dest = path.join(DIRS.repos, `${owner ? owner + '__' : ''}${name}`.replace(/[^\w.-]/g, '_'));
@@ -130,11 +158,25 @@ export function projectIdFor(source) {
   return `${base.replace(/[^\w.-]/g, '_').toLowerCase()}-${h}`;
 }
 
-export function scan(sourceInput) {
+export async function scanAsync(sourceInput) {
+  const input = sourceInput.trim();
+  const looksLocal = fs.existsSync(input) && fs.statSync(input).isDirectory();
+  if (!looksLocal && isGitUrl(input) && !gitAvailable()) {
+    const { name, owner, url } = normalizeGitUrl(input);
+    if (!owner) throw new Error('Without Git installed, only github.com links work.');
+    const dest = path.join(DIRS.repos, `${owner}__${name}`.replace(/[^\w.-]/g, '_'));
+    await downloadZip(owner, name, dest);
+    return scan(dest, { source: url, name, kind: 'git' });
+  }
+  return scan(input);
+}
+
+export function scan(sourceInput, override) {
   const input = sourceInput.trim();
   let root, name, source, kind;
   const looksLocal = fs.existsSync(input) && fs.statSync(input).isDirectory();
-  if (looksLocal) { root = path.resolve(input); name = path.basename(root); source = root; kind = 'folder'; }
+  if (override) { root = path.resolve(input); ({ name, source, kind } = override); }
+  else if (looksLocal) { root = path.resolve(input); name = path.basename(root); source = root; kind = 'folder'; }
   else if (isGitUrl(input)) { const c = cloneRepo(input); root = c.root; name = c.name; source = c.url; kind = 'git'; }
   else throw new Error('Enter a folder on this computer or a GitHub URL.');
 
