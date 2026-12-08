@@ -542,13 +542,17 @@ async function renderWork(lid) {
       <div class="edhead">
         <div class="tab">${lesson.kind === 'commands' ? '<span class="mono">&gt;_</span> Terminal <small>type each command, the way a developer did</small>' : `${esc(lesson.path.split('/').pop())} <small>${esc(lesson.path)}${lesson.startLine > 1 || L.lines.length < L.totalLines ? ` · ${lesson.startLine}–${lesson.startLine + L.lines.length - 1}` : ''}</small>`}</div>
         <div class="modes" id="modes"><button data-m="copy" class="on" title="Your code is shown faintly; type over it">Copy</button><button data-m="gaps" title="Key lines hidden; write them from the spec">Fill gaps</button><button data-m="recall" title="Everything hidden; write it from the spec">Recall</button></div>
+        ${lesson.kind !== 'commands' && !readOnly ? '<button class="icon" id="cmtToggle"></button>' : ''}
         <button class="icon" id="reset" title="Start this part again">Reset</button>
       </div>
+      <div class="strips">
       ${lesson.command ? `<div class="cmdstrip" id="cmdstrip"><div class="k">First, in the terminal</div>
         <div class="cmdrow"><span class="mono pr">&gt;</span><input id="cmdin" class="mono" spellcheck="false" autocomplete="off" placeholder="${esc(lesson.command.cmd)}"><span class="cmdok" id="cmdok"></span></div>
         <div class="sub">${esc(lesson.command.what)} ${esc(lesson.command.why)}</div></div>` : ''}
       ${readOnly && !lesson.command ? `<div class="skipbar" id="skipbar"><div><b>Nothing technical to type here.</b> ${esc(readOnly)} Read it to get the idea, then move on.</div>
         <div class="inline"><button class="btn pri sm" id="markRead">${p.progress[lesson.id]?.done ? 'Read ✓' : 'Mark as read'}${next ? ', next lesson →' : ''}</button><button class="link" id="typeAnyway">Type it anyway</button></div></div>` : ''}
+      <div class="gapbar" id="gapbar" hidden></div>
+      </div>
       <div class="editor ${lesson.kind === 'commands' ? 'term' : ''}" id="ed" aria-label="Code editor: type the code"></div>
       <div class="bottom"><div class="btabs"><button class="t on" data-bt="ck">Checkpoint</button><button class="t" data-bt="ow" id="owTab">In your own words${L.reflections?.length ? ` <span class="ow">✎ ${Math.max(...L.reflections.map((a) => a.score))}/10</span>` : ''}</button><span class="stat" id="stat"></span></div><div class="bpane" id="ck"></div><div class="bpane" id="owp" hidden></div></div>
     </div>
@@ -565,14 +569,19 @@ async function renderWork(lid) {
   const autoLines = (d) => d ? d.blocks.filter((b) => b.typeIt === false).flatMap((b) => Array.from({ length: b.endLine - b.startLine + 1 }, (_, k) => b.startLine + k)) : [];
   const quizState = {};
   let saveT;
+  const keyFor = (m) => (m === 'copy' ? key : `${key}:${m}`); // each mode keeps its own typing
+  const savedGaps = (() => { try { return JSON.parse(localStorage.getItem(`${key}:gapset`) || 'null'); } catch { return null; } })();
   ED = new GhostEditor($('#ed'), {
     lines: L.lines, firstLine: lesson.startLine, typed: localStorage.getItem(key) || '',
-    auto: autoLines(detail), gaps: detail?.gapLines || [],
+    auto: autoLines(detail), gaps: savedGaps || detail?.gapLines || [],
+    skipComments: localStorage.getItem('uv:skipComments') !== '0',
     onToast: toast,
+    onGaps: (ed) => { localStorage.setItem(`${key}:gapset`, JSON.stringify([...ed.gaps])); localStorage.setItem(keyFor('gaps'), ed.typed); },
     onChange: (ed) => {
       const total = ed.target.length, ok = ed.correctCount();
       $('#stat').textContent = `${Math.round(100 * ok / total)}% typed · ${ed.accuracy()}% accuracy · ${ed.mode}`;
-      clearTimeout(saveT); saveT = setTimeout(() => localStorage.setItem(key, ed.typed), 300);
+      const m = ed.mode; clearTimeout(saveT); saveT = setTimeout(() => localStorage.setItem(keyFor(m), ed.typed), 300);
+      renderGapBar();
       renderCheck();
     },
     onLine: (n) => renderExplain(n),
@@ -740,8 +749,34 @@ async function renderWork(lid) {
     }
   }
   function setModesEnabled() { $$('#modes button').forEach((b) => { if (b.dataset.m !== 'copy') { b.disabled = !detail; b.title = detail ? b.title : 'Explain this part first'; } }); }
-  $('#modes').onclick = (e) => { const b = e.target.closest('button'); if (!b || b.disabled) return; $$('#modes button').forEach((x) => x.classList.toggle('on', x === b)); ED.setMode(b.dataset.m); };
-  $('#reset').onclick = () => { localStorage.removeItem(key); ED.reset(); };
+  $('#modes').onclick = (e) => { const b = e.target.closest('button'); if (!b || b.disabled) return; $$('#modes button').forEach((x) => x.classList.toggle('on', x === b)); localStorage.setItem(keyFor(ED.mode), ED.typed); ED.setMode(b.dataset.m, localStorage.getItem(keyFor(b.dataset.m)) || ''); renderGapBar(); };
+  $('#reset').onclick = () => { localStorage.removeItem(keyFor(ED.mode)); ED.reset(); };
+  // comments: read them (filled in for you) or type them
+  const cbtn = $('#cmtToggle');
+  if (cbtn) {
+    const paint = () => { cbtn.textContent = ED.skipComments ? 'Comments: read' : 'Comments: type'; cbtn.title = ED.skipComments ? 'Comments are filled in for you; just read them. Click to type them too.' : 'You type the comments too. Click to have them filled in.'; };
+    paint();
+    cbtn.onclick = () => { ED.setSkipComments(!ED.skipComments); localStorage.setItem('uv:skipComments', ED.skipComments ? '1' : '0'); paint(); };
+  }
+  // Fill gaps bar: which gap, previous/next, a new random set, back to the previous set
+  function renderGapBar() {
+    const bar = $('#gapbar'); if (!bar) return;
+    if (ED.mode !== 'gaps') { bar.hidden = true; $('.wb-mid').classList.toggle('withcmd', !!(lesson.command || (readOnly && $('#skipbar')))); return; }
+    const g = ED.gapInfo();
+    bar.hidden = false; $('.wb-mid').classList.add('withcmd');
+    bar.innerHTML = g.count ? `<span><b>Gap ${g.cur + 1} of ${g.count}</b> <span class="sub">· ${g.filled} filled</span></span>
+      <button class="btn sm" id="gPrev" ${g.cur <= 0 ? 'disabled' : ''} title="Go to the previous missing part">‹ Previous</button>
+      <button class="btn sm" id="gNext" ${g.cur >= g.count - 1 ? 'disabled' : ''} title="Skip to the next missing part">Next ›</button>
+      <span class="gsep"></span>
+      <button class="btn sm" id="gRand" title="Hide different lines, picked at random">⟳ New random gaps</button>
+      <button class="btn sm" id="gBack" ${g.canBack ? '' : 'disabled'} title="Go back to the gaps you had before, with what you typed">↶ Back</button>`
+      : `<span class="sub">No missing lines here.</span><button class="btn sm" id="gRand">⟳ Random gaps</button>`;
+    const on = (id, f) => { const el = $('#' + id); if (el) el.onclick = () => { f(); renderGapBar(); }; };
+    on('gPrev', () => ED.jumpToGap(g.cur - 1));
+    on('gNext', () => ED.jumpToGap(g.cur + 1));
+    on('gRand', () => { if (!ED.randomGaps()) toast('This part is too short for random gaps.'); });
+    on('gBack', () => ED.backGaps());
+  }
   setModesEnabled();
   window.__unvibeEditor = ED;
   ED.after();

@@ -45,20 +45,41 @@ function tokenize(lines) {
   });
 }
 
+// Lines that are only comments or docstrings (notes for people, not code that runs).
+export function commentLines(lines, first) {
+  const tok = tokenize(lines), out = [];
+  let doc = null; // closing quotes of a docstring we're inside
+  lines.forEach((line, i) => {
+    const t = line.trim();
+    if (!t) { if (doc) out.push(first + i); return; } // blank lines inside a docstring belong to it
+    const cls = tok[i].filter((_, c) => line[c] !== ' ' && line[c] !== '\t');
+    if (doc) { out.push(first + i); if (t.includes(doc)) doc = null; return; }
+    if (cls.length && cls.every((c) => c === 'com')) { out.push(first + i); return; }
+    const q = t.startsWith('"""') ? '"""' : t.startsWith("'''") ? "'''" : null;
+    if (q && cls.every((c) => c === 'str')) { out.push(first + i); if (!(t.length > 3 && t.endsWith(q))) doc = q; }
+  });
+  return out;
+}
+
 const esc = (c) => (c === '<' ? '&lt;' : c === '>' ? '&gt;' : c === '&' ? '&amp;' : c);
 
 export class GhostEditor {
-  constructor(root, { lines, firstLine, typed = '', auto = [], gaps = [], onChange, onLine, onComplete, onInspect, onToast }) {
+  constructor(root, { lines, firstLine, typed = '', auto = [], gaps = [], skipComments = true, onChange, onLine, onComplete, onInspect, onToast, onGaps }) {
     this.root = root; this.lines = lines; this.first = firstLine;
     this.target = lines.join('\n');
     this.starts = []; { let p = 0; for (const l of lines) { this.starts.push(p); p += l.length + 1; } }
     this.tok = tokenize(lines);
-    this.auto = new Set(auto);   // absolute line numbers filled in automatically
+    this.baseAuto = new Set(auto); // lines the explanation marked "filled in for you"
+    this.comments = new Set(commentLines(lines, firstLine));
+    this.skipComments = skipComments;
     this.gaps = new Set(gaps);   // absolute line numbers hidden in gaps mode
+    this.gapHistory = [];        // earlier gap sets (for Back), with the typing done on each
+    this.skipped = new Set();    // gaps jumped over with Next (not counted as filled)
     this.revealed = new Set();
     this.mode = 'copy';
+    this.refreshAuto();
     this.keys = 0; this.misses = 0; this.inspect = null;
-    this.cb = { onChange, onLine, onComplete, onInspect, onToast };
+    this.cb = { onChange, onLine, onComplete, onInspect, onToast, onGaps };
     this.typed = this.target.startsWith(typed) || this.firstErr(typed) === -1 ? typed.slice(0, this.target.length) : '';
     this.completed = false;
     this.build();
@@ -67,6 +88,14 @@ export class GhostEditor {
     this.bind();
   }
 
+  // Lines filled in for the learner: marked ones, comments (if skipped), and in Fill gaps every line that isn't a gap.
+  refreshAuto() {
+    const a = new Set(this.baseAuto);
+    if (this.skipComments) for (const n of this.comments) a.add(n);
+    if (this.mode === 'gaps') this.lines.forEach((_, i) => { const n = this.first + i; if (!this.gaps.has(n) || this.comments.has(n)) a.add(n); });
+    this.auto = a;
+  }
+  valid(t) { return this.target.startsWith(t) || this.firstErr(t) === -1 ? (t || '').slice(0, this.target.length) : ''; }
   firstErr(t = this.typed) { for (let i = 0; i < t.length; i++) if (t[i] !== this.target[i]) return i; return -1; }
   lineIdx(pos) { let lo = 0, hi = this.starts.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (this.starts[mid] <= pos) lo = mid; else hi = mid - 1; } return lo; }
   curLine() { return this.first + this.lineIdx(Math.min(this.typed.length, this.target.length - 1)); }
@@ -145,7 +174,7 @@ export class GhostEditor {
     let guard = 0;
     while (this.typed.length < this.target.length && this.firstErr() === -1 && guard++ < 5000) {
       const li = this.lineIdx(this.typed.length);
-      const atStart = this.typed.length === this.starts[li];
+      const atStart = /^[ \t]*$/.test(this.typed.slice(this.starts[li])); // start of the line, or only its indentation
       if (atStart && this.auto.has(this.first + li)) {
         const end = this.starts[li] + this.lines[li].length + (li < this.lines.length - 1 ? 1 : 0);
         this.typed = this.target.slice(0, end);
@@ -217,9 +246,74 @@ export class GhostEditor {
     });
   }
 
-  setMode(m) { this.mode = m; this.revealed.clear(); this.renderAll(); this.root.focus(); }
+  setMode(m, typed = '') {
+    this.mode = m; this.revealed.clear(); this.refreshAuto();
+    this.typed = this.valid(typed); this.completed = false; this.inspect = null;
+    this.build(); this.fillAuto(); this.renderAll(); this.root.focus();
+  }
+  setSkipComments(on) { this.skipComments = on; this.refreshAuto(); this.build(); this.fillAuto(); this.renderAll(); this.root.focus(); }
+
+  // ---- Fill gaps: groups of hidden lines, jump between them, new random set, back ----
+  gapGroups() {
+    const ns = [...this.gaps].filter((n) => n >= this.first && n < this.first + this.lines.length && !this.comments.has(n) && this.lines[n - this.first].trim()).sort((a, b) => a - b);
+    const out = [];
+    for (const n of ns) { const g = out[out.length - 1]; if (g && n === g[g.length - 1] + 1) g.push(n); else out.push([n]); }
+    return out;
+  }
+  gapEnd(g) { const i = g[g.length - 1] - this.first; return this.starts[i] + this.lines[i].length; }
+  gapInfo() {
+    const gs = this.gapGroups(), pos = this.typed.length;
+    const ok = this.firstErr() === -1 ? pos : this.firstErr();
+    const filled = gs.filter((g) => ok >= this.gapEnd(g) && !this.skipped.has(g[0])).length;
+    let cur = gs.findIndex((g) => pos <= this.gapEnd(g));
+    if (cur === -1) cur = gs.length - 1;
+    return { count: gs.length, cur, filled, canBack: this.gapHistory.length > 0 };
+  }
+  // Start typing at gap k: everything before it counts as done (it's visible code anyway).
+  jumpToGap(k) {
+    const gs = this.gapGroups(), g = gs[k]; if (!g) return;
+    const i = g[0] - this.first;
+    for (const x of gs) { if (x[0] >= g[0]) this.skipped.delete(x[0]); else if (this.typed.length < this.gapEnd(x)) this.skipped.add(x[0]); }
+    this.typed = this.target.slice(0, this.starts[i]); this.completed = false; this.inspect = null;
+    this.renderAll();
+    this.rows[i]?.scrollIntoView({ block: 'center' });
+    this.root.focus();
+  }
+  // A new random set of hidden lines: real code lines (not blank, comments or lone brackets), in runs of 1-2.
+  randomGaps() {
+    const ok = (i) => { const t = this.lines[i].trim(); const n = this.first + i; return t.length > 3 && !/^[\]})>;,]+;?$/.test(t) && !this.comments.has(n) && !this.baseAuto.has(n); };
+    const cand = this.lines.map((_, i) => i).filter(ok);
+    if (cand.length < 2) return false;
+    const want = Math.max(2, Math.min(cand.length - 1, Math.round(cand.length * 0.22)));
+    const pick = new Set(), bag = [...cand];
+    let guard = 0;
+    while (pick.size < want && bag.length && guard++ < 500) {
+      const i = bag.splice(Math.floor(Math.random() * bag.length), 1)[0];
+      if (pick.has(i - 1) || pick.has(i + 1)) { if (pick.size && Math.random() < 0.5) continue; } // mostly separate gaps
+      pick.add(i);
+      if (Math.random() < 0.35 && ok(i + 1) && i + 1 < this.lines.length && pick.size < want) pick.add(i + 1);
+    }
+    this.gapHistory.push({ gaps: [...this.gaps], typed: this.typed, skipped: [...this.skipped] });
+    this.skipped = new Set();
+    this.applyGaps([...pick].map((i) => this.first + i), '');
+    return true;
+  }
+  backGaps() {
+    const h = this.gapHistory.pop(); if (!h) return false;
+    this.skipped = new Set(h.skipped || []);
+    this.applyGaps(h.gaps, h.typed);
+    return true;
+  }
+  applyGaps(gaps, typed) {
+    this.gaps = new Set(gaps); this.revealed.clear(); this.refreshAuto();
+    this.typed = this.valid(typed); this.completed = false; this.inspect = null;
+    this.build(); this.fillAuto(); this.renderAll();
+    const g = this.gapGroups()[this.gapInfo().cur]; if (g) this.rows[g[0] - this.first]?.scrollIntoView({ block: 'center' });
+    this.cb.onGaps?.(this);
+    this.root.focus();
+  }
   reveal(n) { this.revealed.add(n); this.renderLine(n - this.first); this.root.focus(); }
-  reset() { this.typed = ''; this.keys = this.misses = 0; this.completed = false; this.revealed.clear(); this.inspect = null; this.fillAuto(); this.renderAll(); this.root.scrollTop = 0; this.root.focus(); }
-  setAux({ auto, gaps }) { if (auto) this.auto = new Set(auto); if (gaps) this.gaps = new Set(gaps); this.build(); this.fillAuto(); this.renderAll(); }
+  reset() { this.skipped = new Set(); this.typed = ''; this.keys = this.misses = 0; this.completed = false; this.revealed.clear(); this.inspect = null; this.fillAuto(); this.renderAll(); this.root.scrollTop = 0; this.root.focus(); }
+  setAux({ auto, gaps }) { if (auto) this.baseAuto = new Set(auto); if (gaps) this.gaps = new Set(gaps); this.refreshAuto(); this.build(); this.fillAuto(); this.renderAll(); }
   accuracy() { return this.keys ? Math.round(100 * (this.keys - this.misses) / this.keys) : 100; }
 }
