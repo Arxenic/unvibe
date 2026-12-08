@@ -1,5 +1,5 @@
 # Unvibe installer for Windows. No admin rights needed; everything goes in one folder.
-#   irm https://arxenic.github.io/unvibe/install.ps1 | iex
+#   irm unvibeapp.vercel.app/install | iex
 # Optional environment variables (mainly for testing):
 #   UNVIBE_DIR        install folder            (default %LOCALAPPDATA%\Unvibe, or another drive if C: is nearly full)
 #   UNVIBE_SOURCE     app .zip URL or file path  (default: latest from GitHub)
@@ -24,7 +24,7 @@ function PickDir {
 $Dir    = if ($env:UNVIBE_DIR) { $env:UNVIBE_DIR } else { PickDir }
 $Source = if ($env:UNVIBE_SOURCE) { $env:UNVIBE_SOURCE } else { 'https://github.com/Arxenic/unvibe/archive/refs/heads/main.zip' }
 $Temp   = if ($env:UNVIBE_TEMP) { $env:UNVIBE_TEMP } else { Join-Path $Dir 'tmp' }   # downloads stay in the Unvibe folder
-$Site   = 'https://arxenic.github.io/unvibe'
+$Site   = 'https://unvibeapp.vercel.app'
 
 function Say($m, $c = 'Gray') { Write-Host "  $m" -ForegroundColor $c }
 function Unzip($zip, $dest) {

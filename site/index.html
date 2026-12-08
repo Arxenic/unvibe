@@ -6,6 +6,15 @@
 <title>Unvibe: learn the app your AI built</title>
 <meta name="description" content="Unvibe turns your own project into a step-by-step coding course. Free, runs on your computer.">
 <link rel="icon" href="assets/unvibe-256.png">
+<link rel="canonical" href="https://unvibeapp.vercel.app/">
+<meta property="og:title" content="Unvibe: learn the app your AI built">
+<meta property="og:description" content="Turn your own vibe-coded project into a hands-on coding course. Free, runs on your computer.">
+<meta property="og:image" content="https://unvibeapp.vercel.app/assets/workbench.png">
+<script>
+  // the old GitHub Pages address forwards here, so every visit is counted in one place
+  if (location.hostname.endsWith('github.io')) location.replace('https://unvibeapp.vercel.app/' + location.hash);
+</script>
+<script defer src="/_vercel/insights/script.js"></script>
 <style>
 :root{
   --bg:#0e0f11; --panel:#141519; --line:#25272d; --line2:#30333a;
@@ -38,6 +47,15 @@ h1 em{font-style:normal;color:var(--acc)}
 .cmd{display:flex;align-items:center;gap:8px;margin-top:8px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font:12.5px var(--mono);color:var(--mute);overflow:hidden}
 .cmd code{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cmd button{background:none;border:0;color:var(--acc);font:12px var(--sans);cursor:pointer}
+.star{display:inline-flex;align-items:center;border:1px solid var(--line2);border-radius:7px;overflow:hidden;text-decoration:none;font-size:13.5px;color:var(--ink);background:#1b1c21}
+.star:hover{border-color:var(--dim)}
+.star span{padding:6px 11px;display:flex;align-items:center;gap:6px}
+.star .n{border-left:1px solid var(--line2);color:var(--mute);font-family:var(--mono);font-size:12.5px}
+.star svg{width:15px;height:15px;fill:var(--acc)}
+header nav{display:flex;align-items:center}
+.starcta{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:72px;padding:20px 24px;border:1px solid var(--line2);border-radius:10px;background:var(--panel)}
+.starcta p{margin:0;color:var(--mute);font-size:15px}
+.starcta b{color:var(--ink)}
 .shot{margin:8px 0 0;border:1px solid var(--line2);border-radius:10px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.45)}
 .shot img{display:block;width:100%;height:auto}
 .cap{font-size:13px;color:var(--dim);margin-top:10px}
@@ -64,7 +82,7 @@ h2{font-size:26px;letter-spacing:-.015em;margin:0 0 8px;font-weight:600}
 .install-help b{color:var(--ink)}
 footer{margin-top:80px;padding:26px 0 40px;border-top:1px solid var(--line);color:var(--dim);font-size:13px;display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
 @media (max-width:860px){
-  header nav{display:none}
+  header nav a:not(.star){display:none}
   .hero{grid-template-columns:1fr;gap:28px;padding-top:28px}
   h1{font-size:34px}
   .steps,.ais,.faq{grid-template-columns:1fr}
@@ -75,7 +93,7 @@ footer{margin-top:80px;padding:26px 0 40px;border-top:1px solid var(--line);colo
 <div class="wrap">
   <header>
     <a class="brand" href="./"><img src="assets/unvibe-256.png" alt=""><span>un<b>vibe</b></span></a>
-    <nav><a href="#how">How it works</a><a href="#ai">Free AI</a><a href="#faq">Questions</a><a href="https://github.com/Arxenic/unvibe">GitHub</a></nav>
+    <nav><a href="#how">How it works</a><a href="#ai">Free AI</a><a href="#faq">Questions</a><a class="star" href="https://github.com/Arxenic/unvibe" target="_blank" rel="noopener" style="margin-left:22px"><span><svg viewBox="0 0 16 16"><path d="M8 .25a.75.75 0 0 1 .67.42l1.88 3.8 4.2.61a.75.75 0 0 1 .41 1.28l-3.04 2.96.72 4.18a.75.75 0 0 1-1.09.79L8 12.33l-3.75 1.97a.75.75 0 0 1-1.09-.8l.72-4.17L.84 6.37a.75.75 0 0 1 .42-1.28l4.2-.61L7.33.67A.75.75 0 0 1 8 .25z"/></svg>Star</span><span class="n" data-stars>–</span></a></nav>
   </header>
 
   <div class="hero">
@@ -84,7 +102,7 @@ footer{margin-top:80px;padding:26px 0 40px;border-top:1px solid var(--line);colo
       <p class="lead">Unvibe turns your own project into a step-by-step course. You rebuild it by hand, from the database to the screen, with every line explained in plain words.</p>
     </div>
     <div class="get" id="get">
-      <a class="btn pri" id="dl" href="Unvibe-Setup.cmd" download>Download Unvibe for Windows</a>
+      <a class="btn pri" id="dl" href="/download">Download Unvibe for Windows</a>
       <div class="small" id="osnote">Free. Windows 10 or 11. About 1 minute to set up. No admin rights needed.</div>
       <div class="row">
         <a class="btn" href="unvibe://open" id="open">Open Unvibe</a>
@@ -103,7 +121,7 @@ footer{margin-top:80px;padding:26px 0 40px;border-top:1px solid var(--line);colo
       <li>Next time, double-click the <b>Unvibe</b> icon on your desktop, or press <b>Open Unvibe</b> on this page.</li>
     </ol>
     <p style="color:var(--dim);font-size:14px;margin:14px 0 4px">Prefer not to run a downloaded file? Open <b style="color:var(--mute)">PowerShell</b> and paste this instead:</p>
-    <div class="cmd"><code id="ps">irm https://arxenic.github.io/unvibe/install.ps1 | iex</code><button data-copy="ps">Copy</button></div>
+    <div class="cmd"><code id="ps">irm unvibeapp.vercel.app/install | iex</code><button data-copy="ps">Copy</button></div>
     <p style="color:var(--dim);font-size:14px;margin:14px 0 4px">On a Mac or Linux (early, not tested yet): install <a href="https://nodejs.org">Node.js</a>, then run:</p>
     <div class="cmd"><code id="npx">npx github:Arxenic/unvibe</code><button data-copy="npx">Copy</button></div>
   </div>
@@ -158,6 +176,11 @@ footer{margin-top:80px;padding:26px 0 40px;border-top:1px solid var(--line);colo
     </div>
   </section>
 
+  <div class="starcta">
+    <p><b>Does Unvibe help you?</b> A star on GitHub helps other learners find it. It takes one click once you’re signed in to GitHub.</p>
+    <a class="star" href="https://github.com/Arxenic/unvibe" target="_blank" rel="noopener"><span><svg viewBox="0 0 16 16"><path d="M8 .25a.75.75 0 0 1 .67.42l1.88 3.8 4.2.61a.75.75 0 0 1 .41 1.28l-3.04 2.96.72 4.18a.75.75 0 0 1-1.09.79L8 12.33l-3.75 1.97a.75.75 0 0 1-1.09-.8l.72-4.17L.84 6.37a.75.75 0 0 1 .42-1.28l4.2-.61L7.33.67A.75.75 0 0 1 8 .25z"/></svg>Star Unvibe on GitHub</span><span class="n" data-stars>–</span></a>
+  </div>
+
   <footer><span>Unvibe · free and open</span><span><a href="https://github.com/Arxenic/unvibe">Source on GitHub</a></span></footer>
 </div>
 <script>
@@ -169,13 +192,18 @@ if (!isWin) {
   document.getElementById('osnote').textContent = 'The one-click installer is for Windows. On a Mac or Linux, see the steps below.';
   document.getElementById('install').classList.add('on');
 }
-document.getElementById('dl').addEventListener('click', () => {
-  if (isWin) setTimeout(() => { document.getElementById('install').classList.add('on'); location.hash = 'install'; }, 400);
-});
 document.querySelectorAll('[href="#install"]').forEach((a) => a.addEventListener('click', () => document.getElementById('install').classList.add('on')));
 document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => {
   navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent).then(() => { b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1500); });
 }));
+// live star count from GitHub (cached for an hour so visitors don't hit GitHub's rate limit)
+(async () => {
+  let n = null;
+  try { const c = JSON.parse(localStorage.getItem('uv-stars') || 'null'); if (c && Date.now() - c.t < 36e5) n = c.n; } catch {}
+  if (n == null) try { const r = await fetch('https://api.github.com/repos/Arxenic/unvibe'); if (r.ok) { n = (await r.json()).stargazers_count; localStorage.setItem('uv-stars', JSON.stringify({ n, t: Date.now() })); } } catch {}
+  if (n != null) document.querySelectorAll('[data-stars]').forEach((e) => (e.textContent = n.toLocaleString()));
+  else document.querySelectorAll('[data-stars]').forEach((e) => e.remove());
+})();
 </script>
 </body>
 </html>

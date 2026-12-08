@@ -14,10 +14,10 @@
 
 ## Get it
 
-**Windows (no GitHub or coding setup needed):** download `Unvibe-Setup.cmd` from the website (`site/`, published at https://arxenic.github.io/unvibe once the repo is public) and open it. In about a minute it installs a private copy of Node.js if needed, adds a desktop icon, registers `unvibe://` links so the website's "Open Unvibe" button works, and opens Unvibe in your browser. Uninstall from Windows Settings → Apps. Or paste this into PowerShell:
+**Windows (no GitHub or coding setup needed):** download `Unvibe-Setup.cmd` from **https://unvibeapp.vercel.app** and open it. In about a minute it installs a private copy of Node.js if needed, adds a desktop icon, registers `unvibe://` links so the website's "Open Unvibe" button works, and opens Unvibe in your browser. Uninstall from Windows Settings → Apps. Or paste this into PowerShell:
 
 ```powershell
-irm https://arxenic.github.io/unvibe/install.ps1 | iex
+irm unvibeapp.vercel.app/install | iex
 ```
 
 **From source** (Node.js 20+):
