@@ -132,7 +132,7 @@ export function commandDetail(id, lid) {
       spec: `${c.title}. ${c.what}`, typeIt: true, related: (c.writes || []).filter((w) => !w.endsWith('/') && exists(w)),
       parts: breakdown(c.cmd), tool, files, creates: isStarter || /^(mkdir|npx shadcn\S* add|php artisan make:|npx supabase (functions|migration) new)/.test(c.cmd), packages: pk ? pk.names.map((name) => ({ name, manager: pk.manager })) : [] };
   });
-  return { overview: 'These are the commands a developer types to create this project. Each one writes files for you: that’s why nobody types package.json, composer.json or the empty migration and controller files from scratch.',
+  return { overview: 'The commands a developer types to set up this project. Each one writes files for you, so nobody types those setup files by hand.',
     blocks, gapLines: blocks.filter((_, i) => i % 3 === 1).map((b) => b.startLine), quiz: commandQuiz(blocks, lid), kind: 'commands', provider: 'unvibe', model: 'from your repo' };
 }
 // Adds what each package is (from npm / Packagist / PyPI), whether it's front end or back end, and where it's used.

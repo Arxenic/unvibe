@@ -478,3 +478,7 @@ svg.wires path.now{stroke:var(--acc);stroke-width:2;stroke-dasharray:5 4;animati
 .tbar i{display:block;height:100%;background:var(--acc)}
 .tasktyped.done .tbar i{background:var(--ok)}
 .ck .b.qn{border-radius:50%;font:11px var(--mono);color:var(--mute);display:inline-flex;align-items:center;justify-content:center;cursor:default}
+.wbwd{margin-top:14px;font-size:12.8px}
+.wbwd summary{cursor:pointer;color:var(--mute)}
+.wbwd summary:hover{color:var(--ink)}
+.wbwd .wbw{margin-top:6px}

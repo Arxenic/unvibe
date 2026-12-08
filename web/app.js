@@ -568,8 +568,7 @@ async function renderWork(lid) {
     if (lesson.kind !== 'commands') return '';
     const tick = (s) => esc(s).replace(/`([^`]+)`/g, '<span class="mono">$1</span>');
     const SIDE = { 'front end': 'Front end', 'back end': 'Back end', 'front end and back end': 'Front + back end', tooling: 'Developer tool', unknown: 'Not imported directly' };
-    return `${b.parts?.length > 1 ? `<section><div class="k">Word by word</div><div class="wbw">${b.parts.map((x) => `<div><span class="mono">${esc(x.text)}</span><p>${tick(x.what)}</p></div>`).join('')}</div></section>` : ''}
-      ${b.tool ? `<section><div class="k">What is ${esc(b.tool.name)}?</div><p>${tick(b.tool.what)}</p></section>` : ''}
+    return `${b.tool ? `<section><div class="k">What ${esc(b.tool.name)} does for you</div><p>${tick(b.tool.what)}</p></section>` : ''}
       ${b.files?.length ? `<section><div class="k">${b.creates ? (b.files.length > 1 ? 'Files it creates' : 'File it creates') : (b.files.length > 1 ? 'Files it changes' : 'File it changes')}</div><div class="wbw">${b.files.map((f) => `<div><span class="mono">${esc(f.path)}</span><p>${tick(f.what)}</p></div>`).join('')}</div></section>` : ''}
       ${b.packages?.length ? `<section><div class="k">${b.packages.length > 1 ? 'The packages' : 'The package'}</div><div class="wbw">${b.packages.map((x) => `<div><span class="mono">${esc(x.name)}</span>${x.side ? ` <span class="pside s-${esc(x.side.replace(/\W+/g, '-'))}">${esc(SIDE[x.side] || x.side)}${x.dev ? ' · dev only' : ''}</span>` : ''}
           <p>${x.what ? esc(x.what) : '<span class="sub">No description from the package store.</span>'}${x.usedIn?.length ? `<br><span class="sub">Used in ${x.usedIn.map((u) => `<span class="mono">${esc(u)}</span>`).join(', ')}</span>` : ''}</p></div>`).join('')}</div></section>` : ''}`;
@@ -601,6 +600,7 @@ async function renderWork(lid) {
       ${cmdExtras(b)}
       <section><div class="k">Why it's here</div><p>${esc(b.why)}</p></section>
       <section><div class="k">${lesson.kind === 'commands' ? 'If you skip it' : 'If you delete it'}</div><p>${esc(b.ifRemoved)}</p></section>
+      ${lesson.kind === 'commands' && b.parts?.length > 1 ? `<details class="wbwd"><summary>What each part of the command means</summary><div class="wbw">${b.parts.map((x) => `<div><span class="mono">${esc(x.text)}</span><p>${esc(x.what).replace(/`([^`]+)`/g, '<span class="mono">$1</span>')}</p></div>`).join('')}</div></details>` : ''}
       ${related ? `<section><div class="k">Connected to</div><div class="links">${related}</div></section>` : ''}${fc}`;
     const pk = $('#peek'); if (pk) pk.onclick = () => ED.reveal(n);
   }
