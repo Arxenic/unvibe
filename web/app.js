@@ -5,7 +5,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const view = $('#view');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const NAME = new Proxy({ claude: 'Claude', codex: 'ChatGPT', opencode: 'OpenCode free' }, { get: (t, k) => t[k] || (S.catalog || []).find((p) => p.id === k)?.name || k });
+const NAME = new Proxy({ claude: 'Claude', codex: 'ChatGPT' }, { get: (t, k) => t[k] || (S.catalog || []).find((p) => p.id === k)?.name || k });
 const isFreeId = (id) => (S.catalog || []).some((p) => p.id === id);
 const LANG_COLORS = ['#f0a541', '#82b8e8', '#a9cf86', '#d7a0e0', '#e46b5e', '#8fc0b8', '#c9b27c', '#9a9a9a'];
 
@@ -51,9 +51,7 @@ function renderTop(tab) {
     return;
   }
   $('#aiPill').href = '#/';
-  $('#aiPill').innerHTML = ps?.loggedIn && prov === 'opencode'
-    ? `<span>Free AI</span><span class="mono sub">${esc(ps.modelInfo?.name || '')}</span>`
-    : ps?.loggedIn
+  $('#aiPill').innerHTML = ps?.loggedIn
     ? `<span>${NAME[prov]}</span>${u?.weekly != null ? `<span class="bar${u.weekly > 80 ? ' hi' : ''}"><i style="width:${Math.min(100, u.weekly)}%"></i></span><span class="mono">${pct(u.weekly)} week</span>` : ''}`
     : `<span class="err">AI not connected</span>`;
 }
@@ -126,7 +124,6 @@ function routeLine(order) {
 function connectedFree(st) {
   const f = st.providers.free || {};
   const list = (S.catalog || []).filter((p) => f[p.id]?.connected).map((p) => p.id);
-  if (st.providers.opencode?.loggedIn) list.push('opencode');
   return list;
 }
 function freeRows(st, set) {
@@ -135,9 +132,9 @@ function freeRows(st, set) {
   return `<div class="prov">${ids.map((id) => {
     const f = st.providers.free?.[id] || {};
     const d = f.usage?.daily;
-    const model = id === 'opencode' ? st.providers.opencode.modelInfo?.name : f.model;
+    const model = f.model;
     return `<label class="prow"><input type="radio" name="prov" value="${id}" ${set.provider === id ? 'checked' : ''}>
-      <div><div class="nm">${esc(NAME[id])}<span class="tag" style="color:var(--ok);border-color:var(--ok)">free</span>${id === 'opencode' ? '<span class="tag">experimental</span>' : ''}</div>
+      <div><div class="nm">${esc(NAME[id])}<span class="tag" style="color:var(--ok);border-color:var(--ok)">free</span></div>
       <div class="meta"><span class="ok">● Connected</span> · <span class="mono">${esc(model || '')}</span>${d ? `<div class="lims"><span>Today</span><span class="bar${d.usedPct > 80 ? ' hi' : ''}"><i style="width:${Math.min(100, d.usedPct)}%"></i></span><span>${pct(d.usedPct)}</span></div>` : ''}</div></div>
       <div><a class="btn sm" href="#/connect/${id}">Manage</a></div></label>`;
   }).join('')}</div>`;
@@ -247,15 +244,14 @@ function estimateCard(est, scope) {
   const e = est[scope], set = S.state.settings;
   if (e.none) return `<div class="est"><div class="big" style="font-size:18px">No AI available</div><p class="muted">Connect an AI first.</p><a class="btn pri" href="#/connect">Connect a free AI</a></div>`;
   if (e.free) {
-    const oc = e.provider === 'opencode';
-    const m = oc ? S.state.providers.opencode?.modelInfo?.name : S.state.providers.free?.[e.provider]?.model;
+    const m = S.state.providers.free?.[e.provider]?.model;
     const d = e.daily;
     return `<div class="est">
       <div class="k" style="margin-bottom:6px">Before anything is spent</div>
       <div class="big">Free <small>${esc(NAME[e.provider])} · ${esc(m || 'free model')} · ${e.requests || 1} request</small></div>
       ${d ? `<div class="meter"><i class="used" style="width:${d.usedPct}%"></i><i class="add" style="left:${d.usedPct}%;width:${Math.max(0.6, d.jobPct)}%"></i></div>
         <div class="mlab"><span>today ${pct(d.usedPct)} of ${d.limit.toLocaleString()} free requests</span><span>this ≈ <b>${pct(d.jobPct)}</b></span></div>` : ''}
-      <p class="muted" style="font-size:12.8px;margin:8px 0 0">${oc ? 'Runs on OpenCode’s free models. They are often busy or limited.' : `Uses your free ${esc(NAME[e.provider])} allowance; no subscription needed.`}
+      <p class="muted" style="font-size:12.8px;margin:8px 0 0">Uses your free ${esc(NAME[e.provider])} allowance; no subscription needed.
       ${e.trimmed ? ' <b style="color:var(--acc);font-weight:500">This repo is bigger than this AI can read at once, so it gets a shortened overview.</b> Gemini or NVIDIA can read much more.' : ''}</p>
       <div class="seg" id="scope" style="margin-top:12px"><button data-s="all" class="${scope === 'all' ? 'on' : ''}">Whole repo</button><button data-s="core" class="${scope === 'core' ? 'on' : ''}">Skip tests, docs, styles</button></div>
       <div class="sub" style="margin-top:8px">${routeLine(e.order)}</div>
@@ -610,15 +606,13 @@ async function renderWork(lid) {
 const GROUPS_FREE = [
   ['Free, no card needed', ['gemini', 'groq', 'nvidia', 'openrouter']],
   ['Runs on your own computer', ['ollama', 'lmstudio']],
-  ['Other', ['nyo', 'huggingface', 'custom', 'opencode']],
+  ['Other', ['nyo', 'huggingface', 'custom']],
 ];
 function renderConnect(sel) {
   const st = S.state, f = st.providers.free || {};
   const cat = Object.fromEntries(S.catalog.map((p) => [p.id, p]));
-  cat.opencode = { id: 'opencode', name: 'OpenCode free models', group: 'other', kind: 'opencode', tagline: 'No sign-up at all. Often busy or limited.' };
   sel = sel && cat[sel] ? sel : (connectedFree(st)[0] || 'gemini');
   const dot = (id) => {
-    if (id === 'opencode') return st.providers.opencode?.loggedIn ? '<i class="cd on" title="Ready"></i>' : '<i class="cd"></i>';
     const x = f[id] || {};
     if (x.connected) return '<i class="cd on" title="Connected"></i>';
     if (cat[id].kind === 'local' && x.running) return '<i class="cd run" title="Running, not connected"></i>';
@@ -637,7 +631,7 @@ function renderConnectDetail(p) {
   const st = S.state, x = st.providers.free?.[p.id] || {};
   const inUse = st.settings.provider === p.id;
   const el = $('#cd');
-  const facts = p.kind === 'opencode' ? '' : `<dl class="facts2">
+  const facts = `<dl class="facts2">
     <dt>You need</dt><dd>${esc(p.needs)}</dd><dt>Free allowance</dt><dd>${esc(p.free)}</dd><dt>Your code</dt><dd>${esc(p.privacy)}</dd></dl>`;
   const connectedBox = () => `<div class="okbox">
       <div><b>● Connected</b> · model <select id="mdl" class="sel">${[...new Set([x.model, ...(x.models || [])])].filter(Boolean).map((m) => `<option ${m === x.model ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>
@@ -667,11 +661,6 @@ function renderConnectDetail(p) {
       ${running && p.recommended ? `<div style="margin-top:12px"><div class="k" style="margin-bottom:6px">Recommended models</div>${p.recommended.map((m) => `<div class="mrow"><div><span class="mono">${esc(m.id)}</span> <span class="sub">${esc(m.size)} · ${esc(m.note)}</span></div>${installed.includes(m.id) ? '<span class="okc">installed</span>' : `<button class="btn sm" data-pull="${esc(m.id)}">Download model</button>`}</div>`).join('')}<div id="pullMsg" class="sub" style="margin-top:6px"></div></div>` : ''}
       ${running && installed.length ? (x.connected ? connectedBox() : `<div style="margin-top:14px" class="inline"><label class="k" for="mdl2">Model</label><select id="mdl2" class="sel">${installed.map((m) => `<option ${p.recommended?.some((r) => r.id === m) ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select><button class="btn pri" id="go">Connect</button></div><div id="cmsg" style="margin-top:8px"></div>`) : ''}
       ${x.problem ? `<div class="err" style="margin-top:8px">${esc(x.problem)}</div>` : ''}</div>`;
-  } else if (p.kind === 'opencode') {
-    const oc = st.providers.opencode || {};
-    body = `<p class="muted">Unvibe downloads OpenCode (about 400 MB) into its own folder and uses OpenCode’s free models. No account, no key.</p>
-      <p class="muted"><b style="color:var(--acc);font-weight:500">Experimental.</b> In testing, its free limit ran out after a few requests and big prompts failed. Use it only for tiny projects; Gemini or Groq work much better.</p>
-      <div class="keybox">${!oc.installed ? '<button class="btn pri" id="ocInstall">Set up OpenCode</button>' : oc.loggedIn ? `<b class="okc">● Ready</b> · ${esc(oc.modelInfo?.name || oc.model || '')}<div class="inline" style="margin-top:10px">${inUse ? '<span class="btn" style="cursor:default">✓ Unvibe is using this AI</span>' : '<button class="btn pri" id="use">Use this AI</button>'}</div>` : `<span class="err">${esc(oc.error || 'Not available right now.')}</span>`}<div id="cmsg" style="margin-top:8px"></div></div>`;
   }
   el.innerHTML = `<div class="cwrap"><h2>${esc(p.name)}</h2><p class="muted" style="margin:2px 0 14px">${esc(p.tagline)}</p>${facts}${body}</div>`;
 
@@ -708,12 +697,6 @@ function renderConnectDetail(p) {
     };
     tick();
   });
-  const oci = $('#ocInstall');
-  if (oci) oci.onclick = async () => {
-    oci.disabled = true; oci.textContent = 'Downloading… (1–3 min)';
-    try { await api('POST', '/api/providers/opencode/install'); await after('OpenCode is ready.'); }
-    catch (er) { msg(er.message, true); oci.disabled = false; oci.textContent = 'Set up OpenCode'; }
-  };
 }
 
 route();

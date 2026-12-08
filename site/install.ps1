@@ -1,9 +1,9 @@
 # Unvibe installer for Windows. No admin rights needed; everything goes in one folder.
 #   irm https://arxenic.github.io/unvibe/install.ps1 | iex
 # Optional environment variables (mainly for testing):
-#   UNVIBE_DIR        install folder            (default %LOCALAPPDATA%\Unvibe)
+#   UNVIBE_DIR        install folder            (default %LOCALAPPDATA%\Unvibe, or another drive if C: is nearly full)
 #   UNVIBE_SOURCE     app .zip URL or file path  (default: latest from GitHub)
-#   UNVIBE_TEMP       scratch folder             (default %TEMP%)
+#   UNVIBE_TEMP       scratch folder             (default <install folder>\tmp)
 #   UNVIBE_NO_LAUNCH  1 = don't open Unvibe at the end
 #   UNVIBE_NODE       portable = always download a private copy of Node.js
 
@@ -11,9 +11,19 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
 
-$Dir    = if ($env:UNVIBE_DIR) { $env:UNVIBE_DIR } else { Join-Path $env:LOCALAPPDATA 'Unvibe' }
+function PickDir {
+  # Default: %LOCALAPPDATA%\Unvibe. If the system drive is nearly full (< 2 GB free),
+  # use the local drive with the most free space instead (e.g. F:\Unvibe).
+  $sysDrive = $env:SystemDrive.TrimEnd(':')
+  $free = try { (Get-PSDrive $sysDrive).Free } catch { 1e12 }
+  if ($free -ge 2GB) { return (Join-Path $env:LOCALAPPDATA 'Unvibe') }
+  $best = Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction SilentlyContinue | Where-Object { $_.DeviceID -ne $env:SystemDrive } | Sort-Object FreeSpace -Descending | Select-Object -First 1
+  if ($best -and $best.FreeSpace -gt $free) { return "$($best.DeviceID)\Unvibe" }
+  return (Join-Path $env:LOCALAPPDATA 'Unvibe')
+}
+$Dir    = if ($env:UNVIBE_DIR) { $env:UNVIBE_DIR } else { PickDir }
 $Source = if ($env:UNVIBE_SOURCE) { $env:UNVIBE_SOURCE } else { 'https://github.com/Arxenic/unvibe/archive/refs/heads/main.zip' }
-$Temp   = if ($env:UNVIBE_TEMP) { $env:UNVIBE_TEMP } else { $env:TEMP }
+$Temp   = if ($env:UNVIBE_TEMP) { $env:UNVIBE_TEMP } else { Join-Path $Dir 'tmp' }   # downloads stay in the Unvibe folder
 $Site   = 'https://arxenic.github.io/unvibe'
 
 function Say($m, $c = 'Gray') { Write-Host "  $m" -ForegroundColor $c }

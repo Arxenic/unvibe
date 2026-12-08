@@ -64,7 +64,7 @@ Your computer
 
 ## 4b. Free AI without a subscription (`server/freeai.js`)
 
-- **Catalog:** Gemini (OpenAI-compatible endpoint), Groq, NVIDIA NIM, OpenRouter (`:free` models), NYO, Hugging Face router, Ollama (native `/api/chat` with `format: <schema>` and `num_ctx`), LM Studio, custom OpenAI-compatible, plus the OpenCode free tier (experimental).
+- **Catalog:** Gemini (OpenAI-compatible endpoint), Groq, NVIDIA NIM, OpenRouter (`:free` models), NYO, Hugging Face router, Ollama (native `/api/chat` with `format: <schema>` and `num_ctx`), LM Studio, custom OpenAI-compatible.
 - **Connect:** the key is checked with a real tiny request. The model is picked from the provider's `/models` list (preferred list first; embeddings, speech and guard models are filtered out). The key is saved in `<home>/keys.json` and sent only to that provider. The UI only sees a masked key.
 - **Calls:**
   - The schema goes in the system prompt, plus `response_format: json_object` where supported.

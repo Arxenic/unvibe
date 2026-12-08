@@ -17,13 +17,12 @@ export const PROFILE = {
   custom:      { kind: 'free',  ctx: 60_000,  strengths: 'Your own server' },
   ollama:      { kind: 'local', ctx: 24_000,  strengths: 'Private and unlimited, but slower' },
   lmstudio:    { kind: 'local', ctx: 24_000,  strengths: 'Private and unlimited, but slower' },
-  opencode:    { kind: 'free',  ctx: 4_000,   strengths: 'Experimental; often busy' },
 };
 
 // Preference per job (first = tried first).
 export const PREF = {
-  analysis: ['claude', 'codex', 'gemini', 'nvidia', 'nyo', 'custom', 'huggingface', 'openrouter', 'groq', 'lmstudio', 'ollama', 'opencode'],
-  lesson:   ['groq', 'gemini', 'nvidia', 'claude', 'codex', 'nyo', 'custom', 'huggingface', 'lmstudio', 'ollama', 'openrouter', 'opencode'],
+  analysis: ['claude', 'codex', 'gemini', 'nvidia', 'nyo', 'custom', 'huggingface', 'openrouter', 'groq', 'lmstudio', 'ollama'],
+  lesson:   ['groq', 'gemini', 'nvidia', 'claude', 'codex', 'nyo', 'custom', 'huggingface', 'lmstudio', 'ollama', 'openrouter'],
 };
 export const TASK_NAME = { analysis: 'Map the app and plan lessons', lesson: 'Explain lessons' };
 const WHY = {
@@ -43,7 +42,6 @@ export function available(status, settings) {
   if (status?.claude?.loggedIn) out.push('claude');
   if (status?.codex?.loggedIn) out.push('codex');
   for (const p of freeai.CATALOG) if (status?.free?.[p.id]?.connected) out.push(p.id);
-  if (status?.opencode?.loggedIn) out.push('opencode');
   const off = settings.teamOff || {};
   let list = out.filter((id) => !off[id]);
   if (settings.localOnly) list = list.filter((id) => PROFILE[id]?.kind === 'local');

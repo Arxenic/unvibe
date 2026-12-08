@@ -58,7 +58,7 @@ function projectPayload(id) {
 
 function estimateFor(provider, calls) {
   if (!provider) return { provider: null, none: true, weekly: 0 };
-  return freeai.isFree(provider) || provider === 'opencode' ? freeai.freeEstimate(provider, calls.length) : usage.estimate(provider, calls);
+  return freeai.isFree(provider) ? freeai.freeEstimate(provider, calls.length) : usage.estimate(provider, calls);
 }
 async function orderFor(task, id, scope = 'all') {
   const st = await providerStatus();
@@ -90,9 +90,9 @@ route('GET', '/api/state', async (req, q) => {
   return { settings, providers, team: router.describe(providers, settings), projects: listProjects(), home: HOME };
 });
 route('POST', '/api/settings', async (req, q, body) => {
-  const allowed = ['provider', 'claudePath', 'codexPath', 'opencodePath', 'opencodeModel', 'claudeModels', 'codexModel', 'weeklyCap', 'level', 'aiMode', 'teamOff', 'pin', 'localOnly'];
+  const allowed = ['provider', 'claudePath', 'codexPath', 'claudeModels', 'codexModel', 'weeklyCap', 'level', 'aiMode', 'teamOff', 'pin', 'localOnly'];
   const patch = Object.fromEntries(Object.entries(body || {}).filter(([k]) => allowed.includes(k)));
-  if (patch.provider && !['claude', 'codex', 'opencode'].includes(patch.provider) && !freeai.isFree(patch.provider)) throw httpErr(400, 'Unknown provider');
+  if (patch.provider && !['claude', 'codex'].includes(patch.provider) && !freeai.isFree(patch.provider)) throw httpErr(400, 'Unknown provider');
   statusCache.t = 0;
   return saveSettings(patch);
 });
@@ -101,15 +101,7 @@ route('POST', '/api/providers/:p/login', async (req, q, body, { p }) => {
   statusCache.t = 0;
   return providers.openLogin(p, loadSettings());
 });
-let installing = null;
-route('POST', '/api/providers/opencode/install', async () => {
-  if (!installing) installing = providers.installOpencode().finally(() => { installing = null; statusCache.t = 0; });
-  const r = await installing;
-  if (!r.ok) throw httpErr(500, 'Install failed: ' + r.error);
-  return r;
-});
 route('POST', '/api/providers/:p/usage', async (req, q, body, { p }) => {
-  if (p === 'opencode') return { usage: null };
   const s = loadSettings();
   const limits = p === 'codex' ? providers.codexLimitsSnapshot() : await providers.probeClaude(s);
   usage.setSnapshot(p, limits);

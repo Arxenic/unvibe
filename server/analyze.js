@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { DIRS, loadSettings, readJSON, writeJSON } from './config.js';
-import { callClaude, callCodex, callOpencode, codexLimitsSnapshot, probeClaude } from './providers.js';
+import { callClaude, callCodex, codexLimitsSnapshot, probeClaude } from './providers.js';
 import { repoDigest, readLines } from './scan.js';
 import * as usage from './usage.js';
 import { newJob, step, fail } from './jobs.js';
@@ -69,8 +69,8 @@ export const loadMeta = (id) => readJSON(path.join(projectDir(id), 'meta.json'))
 export const loadInventory = (id) => readJSON(path.join(projectDir(id), 'inventory.json'));
 export const loadAnalysis = (id) => readJSON(path.join(projectDir(id), 'analysis.json'));
 
-export const WHO = new Proxy({ claude: 'Claude', codex: 'ChatGPT', opencode: 'the free model' }, { get: (t, k) => t[k] || freeai.byId(k)?.name });
-const isFreeProvider = (p) => p === 'opencode' || freeai.isFree(p);
+export const WHO = new Proxy({ claude: 'Claude', codex: 'ChatGPT' }, { get: (t, k) => t[k] || freeai.byId(k)?.name });
+const isFreeProvider = (p) => freeai.isFree(p);
 
 async function readLimits(provider, settings) {
   if (provider === 'codex') return codexLimitsSnapshot();
@@ -80,7 +80,6 @@ async function readLimits(provider, settings) {
 
 async function callAI(provider, settings, opts) {
   if (provider === 'codex') return callCodex(settings, opts);
-  if (provider === 'opencode') return callOpencode(settings, opts);
   if (freeai.isFree(provider)) return freeai.call(provider, opts);
   return callClaude(settings, opts);
 }

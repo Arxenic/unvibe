@@ -74,7 +74,6 @@ export function predictUnits(provider, calls) {
 }
 
 export function estimate(provider, calls) {
-  if (provider === 'opencode') return { provider, free: true, weekly: 0, fiveHour: 0, calibrated: true, now: null };
   const units = predictUnits(provider, calls);
   const r = rate(provider);
   const snap = snapshot(provider);
