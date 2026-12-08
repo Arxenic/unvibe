@@ -75,6 +75,20 @@ Your computer
 - **Usage:** free providers show "Free · 1 request" in place of a %. Groq-style `x-ratelimit-*-requests` headers become "today X% of 1,000 requests".
 - **Ollama one-click model download:** streams `/api/pull` progress into a job.
 
+## 4b-2. Using several AIs together (`server/router.js`)
+
+- **Team:** every signed-in subscription and connected free AI, unless the learner unticks it. The "Keep my code on this computer" setting limits the team to Ollama / LM Studio. Modes: `aiMode: 'auto'` (default) or `'one'` (only `settings.provider`).
+- **Each job gets the AI that suits it:**
+  - **Map + plan** (one big request): AIs whose context fits the repo overview go first. Preference: Claude › ChatGPT › Gemini › NVIDIA › … › Groq › local.
+  - **Explain lessons** (many small requests): Groq (fast, 1k/day) › Gemini › NVIDIA › subscriptions › … › OpenRouter (50/day, kept as a backup).
+  - The learner can pin an AI per job.
+- **Automatic takeover:** if an AI errors, runs out or gives an unusable answer, the next one in the order takes over. The job shows "OpenRouter (after NVIDIA couldn't)". A 429 with a short `retry-after` (≤30 s) waits once; daily-limit 429s hand over straight away.
+- **"Get lessons ready"** (`POST /api/projects/:id/prepare`) runs one worker per AI (up to 4) over a shared queue, so free limits add up. An AI that runs out is skipped by every worker from then on.
+- **Tested against a fake provider server** (`mock2.mjs`): Groq set to run out after 3 calls, NVIDIA set to fail the first analysis, OpenRouter slow.
+  - Analysis was taken over by OpenRouter.
+  - 11 lessons were explained in ~5 s across 3 AIs (Groq 3, NVIDIA 6, OpenRouter 2). Groq hit its limit once, then every worker skipped it.
+  - Pinning, unticking, one-AI mode and keep-on-this-computer all changed the order as expected.
+
 ## 4c. Windows installer and website (`site/`)
 
 - `site/index.html` is the download page (GitHub Pages workflow in `.github/workflows/pages.yml`; it needs a public repo).

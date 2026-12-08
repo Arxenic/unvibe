@@ -63,7 +63,7 @@ main{min-height:0;overflow:hidden;display:grid}
 .home .right{padding:30px;overflow:auto}
 .home h1{font-size:22px;font-weight:600;margin:0;letter-spacing:-.01em}
 .home p{margin:4px 0 0;color:var(--mute)}
-.field > label{display:block;margin-bottom:7px}
+.field > label:not(.tm){display:block;margin-bottom:7px}
 .urlin{display:flex;gap:8px}
 .urlin input{flex:1;background:var(--panel);border:1px solid var(--line2);border-radius:6px;padding:9px 11px;font:12.5px var(--mono);outline:none}
 .urlin input:focus{border-color:var(--acc-line)}
@@ -298,3 +298,16 @@ svg.wires path.now{stroke:var(--acc);stroke-width:2;stroke-dasharray:5 4;animati
 .tin:focus{border-color:var(--acc-line)}
 .mrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--line);font-size:12.8px}
 @media (max-width:900px){.conn{grid-template-columns:1fr}.clist{border-right:0;border-bottom:1px solid var(--line);max-height:40vh}}
+
+/* AI team */
+.mode-auto .prow input[type=radio]{visibility:hidden}
+.team{display:flex;flex-direction:column;gap:2px;margin:10px 0}
+.tm{display:grid;grid-template-columns:20px auto 1fr;gap:8px;align-items:baseline;font-size:13px;cursor:pointer;padding:3px 0}
+.tm input{accent-color:var(--acc)}
+.tm .sub{font-size:12px}
+.routes{border:1px solid var(--line2);border-radius:6px;margin-top:4px}
+.rt{display:grid;grid-template-columns:150px 1fr auto;gap:10px;align-items:start;padding:10px 12px;border-top:1px solid var(--line);font-size:13px}
+.rt:first-child{border-top:0}
+.rt .k{padding-top:2px}
+.prep{padding:2px 0 16px;margin-bottom:12px;border-bottom:1px solid var(--line)}
+.jsteps.small{font-size:12px;gap:3px;max-height:220px;overflow:auto}

@@ -13,6 +13,7 @@ import * as usage from './usage.js';
 import * as A from './analyze.js';
 import * as freeai from './freeai.js';
 import { getJob } from './jobs.js';
+import * as router from './router.js';
 
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
 const TOKEN = crypto.randomBytes(18).toString('hex');
@@ -56,16 +57,25 @@ function projectPayload(id) {
 }
 
 function estimateFor(provider, calls) {
-  return freeai.isFree(provider) ? freeai.freeEstimate(provider, calls.length) : usage.estimate(provider, calls);
+  if (!provider) return { provider: null, none: true, weekly: 0 };
+  return freeai.isFree(provider) || provider === 'opencode' ? freeai.freeEstimate(provider, calls.length) : usage.estimate(provider, calls);
 }
-function estimatesFor(id) {
-  const s = loadSettings();
+async function orderFor(task, id, scope = 'all') {
+  const st = await providerStatus();
+  const chars = task === 'analysis' && id ? A.analysisPlan(id, scope).digest.length : 0;
+  const set = loadSettings();
+  const order = router.order(task, st, set, { chars });
+  if (!order.length && set.localOnly) throw httpErr(409, '“Keep my code on this computer” is on, but Ollama or LM Studio isn’t connected. Connect one, or turn that option off.');
+  if (!order.length && set.aiMode === 'one') throw httpErr(409, `${set.provider} isn’t connected. Connect it, or switch to “Use them together”.`);
+  return order;
+}
+async function estimatesFor(id) {
   const out = {};
   for (const scope of ['all', 'core']) {
-    const plan = A.analysisPlan(id, scope, s.provider);
-    out[scope] = estimateFor(s.provider, plan.calls);
-    out[scope].chars = plan.digest.length;
-    out[scope].trimmed = plan.trimmed;
+    const order = await orderFor('analysis', id, scope).catch(() => []);
+    const plan = A.analysisPlan(id, scope, order[0]);
+    out[scope] = estimateFor(order[0], plan.calls);
+    Object.assign(out[scope], { chars: plan.digest.length, trimmed: plan.trimmed, order });
   }
   return out;
 }
@@ -74,11 +84,13 @@ function estimatesFor(id) {
 const routes = [];
 const route = (method, pattern, fn) => routes.push({ method, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), fn });
 
-route('GET', '/api/state', async (req, q) => ({
-  settings: loadSettings(), providers: await providerStatus(q.get('refresh') === '1'), projects: listProjects(), home: HOME,
-}));
+route('GET', '/api/state', async (req, q) => {
+  const providers = await providerStatus(q.get('refresh') === '1');
+  const settings = loadSettings();
+  return { settings, providers, team: router.describe(providers, settings), projects: listProjects(), home: HOME };
+});
 route('POST', '/api/settings', async (req, q, body) => {
-  const allowed = ['provider', 'claudePath', 'codexPath', 'opencodePath', 'opencodeModel', 'claudeModels', 'codexModel', 'weeklyCap', 'level'];
+  const allowed = ['provider', 'claudePath', 'codexPath', 'opencodePath', 'opencodeModel', 'claudeModels', 'codexModel', 'weeklyCap', 'level', 'aiMode', 'teamOff', 'pin', 'localOnly'];
   const patch = Object.fromEntries(Object.entries(body || {}).filter(([k]) => allowed.includes(k)));
   if (patch.provider && !['claude', 'codex', 'opencode'].includes(patch.provider) && !freeai.isFree(patch.provider)) throw httpErr(400, 'Unknown provider');
   statusCache.t = 0;
@@ -107,11 +119,11 @@ route('POST', '/api/providers/:p/usage', async (req, q, body, { p }) => {
 route('POST', '/api/scan', async (req, q, body) => {
   if (!body?.source) throw httpErr(400, 'Enter a folder or a GitHub URL.');
   const { meta } = await scanAsync(String(body.source));
-  return { ...projectPayload(meta.id), estimates: estimatesFor(meta.id) };
+  return { ...projectPayload(meta.id), estimates: await estimatesFor(meta.id) };
 });
 route('GET', '/api/projects/:id', async (req, q, body, { id }) => {
   const p = projectPayload(id); if (!p) throw httpErr(404, 'No such project');
-  return { ...p, estimates: p.analysis ? null : estimatesFor(id) };
+  return { ...p, estimates: p.analysis ? null : await estimatesFor(id) };
 });
 route('GET', '/api/projects/:id/estimates', async (req, q, body, { id }) => estimatesFor(id));
 route('DELETE', '/api/projects/:id', async (req, q, body, { id }) => {
@@ -121,21 +133,34 @@ route('DELETE', '/api/projects/:id', async (req, q, body, { id }) => {
 });
 route('POST', '/api/projects/:id/analyze', async (req, q, body, { id }) => {
   if (!A.loadMeta(id)) throw httpErr(404, 'No such project');
-  const r = A.startAnalysis(id, { provider: body?.provider, scope: body?.scope, force: !!body?.force });
+  const order = body?.provider ? [body.provider] : await orderFor('analysis', id, body?.scope || 'all');
+  const r = A.startAnalysis(id, { order, scope: body?.scope, force: !!body?.force });
   if (r.error) throw httpErr(409, r.error);
-  return { job: r.job, estimate: r.estimate };
+  return { job: r.job, estimate: r.estimate, order: r.order, skipped: r.skipped };
 });
 route('GET', '/api/projects/:id/lessons/:lid', async (req, q, body, { id, lid }) => {
   const src = A.lessonSource(id, lid); if (!src) throw httpErr(404, 'No such lesson');
   const detail = readJSON(A.lessonFile(id, lid));
   const chars = src.lines.join('\n').length + src.lines.length * 7;
-  const s = loadSettings();
-  return { ...src, detail, estimate: detail ? null : estimateFor(s.provider, A.lessonCalls(chars)) };
+  const order = await orderFor('lesson').catch(() => []);
+  return { ...src, detail, order, estimate: detail ? null : estimateFor(order[0], A.lessonCalls(chars)) };
 });
 route('POST', '/api/projects/:id/lessons/:lid/explain', async (req, q, body, { id, lid }) => {
-  const r = A.startLesson(id, lid, { provider: body?.provider, force: !!body?.force });
+  const order = body?.provider ? [body.provider] : await orderFor('lesson');
+  const r = A.startLesson(id, lid, { order });
   if (r.error) throw httpErr(409, r.error);
   return { job: r.job, estimate: r.estimate };
+});
+route('POST', '/api/projects/:id/prepare', async (req, q, body, { id }) => {
+  const an = A.loadAnalysis(id); if (!an) throw httpErr(404, 'Analyze the repo first');
+  const progress = readJSON(path.join(A.projectDir(id), 'progress.json'), {});
+  let ids = Array.isArray(body?.lessonIds) ? body.lessonIds : an.lessons.filter((l) => !progress[l.id]?.done).map((l) => l.id);
+  ids = ids.filter((lid) => !fs.existsSync(A.lessonFile(id, lid)));
+  if (body?.count) ids = ids.slice(0, Math.max(1, Math.min(200, +body.count)));
+  const order = await orderFor('lesson');
+  const r = A.startBatch(id, ids, { order });
+  if (r.error) throw httpErr(409, r.error);
+  return { job: r.job };
 });
 route('POST', '/api/projects/:id/progress', async (req, q, body, { id }) => {
   if (!A.loadMeta(id)) throw httpErr(404, 'No such project');

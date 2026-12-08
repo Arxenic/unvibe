@@ -255,8 +255,9 @@ async function chat(p, c, { system, prompt, schema, maxOut, test }) {
     r = await http(baseOf(p, c) + '/chat/completions', { method: 'POST', headers: authHeaders(p, c), body, timeout: test ? 60_000 : 600_000 })
       .catch((e) => ({ ok: false, status: 0, text: /timeout|aborted/i.test(String(e)) ? 'timed out' : String(e.message || e), headers: new Headers() }));
     if (r.status === 429 && !waited && !test) {
-      const ra = Math.min(65, Math.max(2, +r.headers.get('retry-after') || 20));
-      waited = true; await new Promise((res) => setTimeout(res, ra * 1000)); i--; continue;
+      // short per-minute limits: wait and retry once. Daily limits: give up now so another AI can take over.
+      const ra = +r.headers.get('retry-after') || 10;
+      if (ra <= 30 && !/per day|daily|quota/i.test(errText(r))) { waited = true; await new Promise((res) => setTimeout(res, Math.max(1, ra) * 1000)); i--; continue; }
     }
     if (r.status === 400 && i < ladder.length - 1) continue; // drop optional parameters this provider doesn't accept
     break;

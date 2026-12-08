@@ -5,7 +5,9 @@ import { DIRS, loadSettings, readJSON, writeJSON } from './config.js';
 import { callClaude, callCodex, callOpencode, codexLimitsSnapshot, probeClaude } from './providers.js';
 import { repoDigest, readLines } from './scan.js';
 import * as usage from './usage.js';
-import { newJob, step } from './jobs.js';
+import { newJob, step, fail } from './jobs.js';
+import { isExhausted } from './router.js';
+import fs from 'node:fs';
 import * as freeai from './freeai.js';
 
 const LAYERS = ['setup', 'database', 'data', 'auth', 'server', 'logic', 'ui', 'styles', 'tests', 'deploy'];
@@ -106,60 +108,71 @@ function guardCap(provider, est, settings) {
   return null;
 }
 
-// --------------- analysis job ---------------
-export function startAnalysis(id, { provider, scope = 'all', force = false }) {
+// --------------- analysis job (tries the learner's AIs in order) ---------------
+const short = (e) => String(e || '').replace(/\s+/g, ' ').slice(0, 140);
+const cap1 = (w) => w[0].toUpperCase() + w.slice(1);
+function estimateOne(provider, calls) { return isFreeProvider(provider) ? freeai.freeEstimate(provider, 1) : usage.estimate(provider, calls); }
+function modelFor(provider, settings, task) {
+  if (provider === 'codex') return settings.codexModel || undefined;
+  if (isFreeProvider(provider)) return undefined;
+  return settings.claudeModels[task] || 'sonnet';
+}
+
+export function startAnalysis(id, { order = [], scope = 'all', force = false }) {
   const settings = loadSettings();
-  provider = provider || settings.provider;
-  const plan = analysisPlan(id, scope, provider);
-  const est = freeai.isFree(provider) ? freeai.freeEstimate(provider, 1) : usage.estimate(provider, plan.calls);
-  const blocked = force ? null : guardCap(provider, est, settings);
-  if (blocked) return { error: blocked };
-  const who = WHO[provider] || provider;
-  const job = newJob('analysis', id, [isFreeProvider(provider) ? 'Free AI: no plan limit to check' : `Checking your ${who} limit`, 'Reading the repo', `${who[0].toUpperCase() + who.slice(1)} is mapping your app and planning lessons`, 'Checking the plan against your files', isFreeProvider(provider) ? 'Saving' : 'Measuring what it used']);
+  if (!order.length) return { error: 'No AI is connected yet. Sign in to Claude or ChatGPT, or connect a free AI.' };
+  const plans = Object.fromEntries(order.map((p) => [p, analysisPlan(id, scope, p)]));
+  const capped = order.map((p) => [p, force ? null : guardCap(p, estimateOne(p, plans[p].calls), settings)]);
+  const usable = capped.filter(([, b]) => !b).map(([p]) => p);
+  if (!usable.length) return { error: capped[0][1] };
+  const est = estimateOne(usable[0], plans[usable[0]].calls);
+  const job = newJob('analysis', id, ['Reading the repo', `${cap1(WHO[usable[0]])} is mapping your app and planning lessons`, 'Checking the plan against your files', 'Saving']);
   (async () => {
     try {
-      step(job, 0);
-      const before = await readLimits(provider, settings);
-      usage.setSnapshot(provider, before);
-      step(job, 0, 'done', isFreeProvider(provider) ? '' : before?.weekly != null ? `weekly ${before.weekly}% used` : 'limit not reported');
-      step(job, 1); step(job, 1, 'done', `${Math.round(plan.digest.length / 1000)}k characters`);
-      step(job, 2);
-      const model = provider === 'codex' ? settings.codexModel || undefined : isFreeProvider(provider) ? undefined : settings.claudeModels.analysis;
-      const r = await callAI(provider, settings, {
-        system: ANALYSIS_SYSTEM + '\n' + (LEVEL_TEXT[settings.level] || '') + (freeai.byId(provider)?.small ? '\nThis model has a small context: plan at most 16 lessons, at most 4 flows, and keep every text field short.' : ''),
-        prompt: plan.digest, schema: ANALYSIS_SCHEMA, model, effort: provider === 'codex' ? 'medium' : 'medium',
-        onModel: (m) => { job.steps[2].note = `using ${m}`; },
-      });
-      usage.record({ provider, model, task: 'analysis', projectId: id, usage: r.usage });
-      if (!r.ok || !r.data) throw new Error(r.error || 'The AI answer was not valid JSON.');
-      step(job, 2, 'done');
-      step(job, 3);
-      const analysis = cleanAnalysis(id, r.data);
-      analysis.provider = provider; analysis.model = r.usage?.model || model || 'default'; analysis.scope = scope; analysis.createdAt = new Date().toISOString();
-      step(job, 3, 'done', `${analysis.lessons.length} lessons, ${analysis.flows.length} flows`);
-      step(job, 4);
-      let after = r.usage?.limits;
-      if (provider === 'claude') after = await readLimits(provider, settings) || after;
-      if (isFreeProvider(provider)) {
-        analysis.used = { free: true, trimmed: plan.trimmed };
+      step(job, 0, 'done', `${Math.round(plans[usable[0]].digest.length / 1000)}k characters`);
+      step(job, 1);
+      const tried = [];
+      for (let i = 0; i < usable.length; i++) {
+        const provider = usable[i], plan = plans[provider], next = usable[i + 1];
+        job.steps[1].label = `${cap1(WHO[provider])} is mapping your app and planning lessons`;
+        const before = await readLimits(provider, settings);
+        if (before) usage.setSnapshot(provider, before);
+        const model = modelFor(provider, settings, 'analysis');
+        const r = await callAI(provider, settings, {
+          system: ANALYSIS_SYSTEM + '\n' + (LEVEL_TEXT[settings.level] || '') + (freeai.byId(provider)?.small ? '\nThis model has a small context: plan at most 16 lessons, at most 4 flows, and keep every text field short.' : ''),
+          prompt: plan.digest, schema: ANALYSIS_SCHEMA, model, effort: 'medium',
+          onModel: (m) => { job.steps[1].note = `using ${m}`; },
+        });
+        usage.record({ provider, model, task: 'analysis', projectId: id, usage: r.usage });
+        if (!r.ok || !r.data) {
+          tried.push(`${WHO[provider]}: ${short(r.error || 'unusable answer')}`);
+          if (next) { job.steps[1].note = `${WHO[provider]} couldn’t (${short(r.error)}). Switching to ${WHO[next]}…`; continue; }
+          throw new Error('None of your AIs could do it. ' + tried.join(' · '));
+        }
+        step(job, 1, 'done', `${WHO[provider]}${tried.length ? ` (after ${tried.map((t) => t.split(':')[0]).join(', ')} couldn’t)` : ''}`);
+        step(job, 2);
+        const analysis = cleanAnalysis(id, r.data);
+        Object.assign(analysis, { provider, model: r.usage?.model || model || 'default', scope, createdAt: new Date().toISOString(), tried });
+        step(job, 2, 'done', `${analysis.lessons.length} lessons, ${analysis.flows.length} flows`);
+        step(job, 3);
+        if (isFreeProvider(provider)) {
+          analysis.used = { free: true, trimmed: plan.trimmed };
+          step(job, 3, 'done', 'free');
+        } else {
+          let after = r.usage?.limits;
+          if (provider === 'claude') after = await readLimits(provider, settings) || after;
+          usage.setSnapshot(provider, after);
+          const delta = usage.calibrate(provider, before, after, r.usage?.units);
+          analysis.used = { estimateWeekly: est.weekly, actualWeekly: delta?.weekly ?? null, before: before?.weekly ?? null, after: after?.weekly ?? null };
+          step(job, 3, 'done', delta?.weekly != null ? `${delta.weekly}% of weekly ${WHO[provider]} (${before.weekly}% → ${after.weekly}%)` : '');
+        }
         writeJSON(path.join(projectDir(id), 'analysis.json'), analysis);
-        step(job, 4, 'done', `${r.usage?.model || 'free model'}`);
         job.status = 'done';
         return;
       }
-      usage.setSnapshot(provider, after);
-      const delta = usage.calibrate(provider, before, after, r.usage?.units);
-      analysis.used = { estimateWeekly: est.weekly, actualWeekly: delta?.weekly ?? null, before: before?.weekly ?? null, after: after?.weekly ?? null };
-      writeJSON(path.join(projectDir(id), 'analysis.json'), analysis);
-      step(job, 4, 'done', delta?.weekly != null ? `${delta.weekly}% of weekly (${before.weekly}% → ${after.weekly}%)` : 'not reported');
-      job.status = 'done';
-    } catch (e) {
-      const i = job.steps.findIndex((s) => s.state === 'doing');
-      if (i > -1) step(job, i, 'error');
-      job.status = 'error'; job.error = String(e.message || e);
-    }
+    } catch (e) { fail(job, e); }
   })();
-  return { job, estimate: est };
+  return { job, estimate: est, order: usable, skipped: capped.filter(([, b]) => b).map(([p]) => p) };
 }
 
 function splitRange(meta, p, s, e) {
@@ -241,46 +254,104 @@ export function lessonSource(id, lessonId) {
 
 export const lessonFile = (id, lid) => path.join(projectDir(id), 'lessons', lid + '.json');
 
-export function startLesson(id, lessonId, { provider, force = false } = {}) {
+function lessonPrompt(id, src) {
+  const an = loadAnalysis(id);
+  const flows = an.flows.filter((f) => f.steps.some((s) => s.path === src.lesson.path)).map((f) => `${f.name}: ` + f.steps.map((s) => s.path).join(' -> ')).join('\n');
+  const numbered = src.lines.map((l, i) => `${String(src.lesson.startLine + i).padStart(4)} | ${l}`).join('\n');
+  return `App: ${an.summary}\nStack: ${JSON.stringify(an.stack)}\nFlows through this file:\n${flows || '(none)'}\n` +
+    `Other files in the app: ${Object.values(an.layers).flat().map((f) => f.path).slice(0, 80).join(', ')}\n\n` +
+    `Lesson: ${src.lesson.title}. Goal: ${src.lesson.goal}\nFile: ${src.lesson.path} (lines ${src.lesson.startLine}-${src.lesson.startLine + src.lines.length - 1} of ${src.totalLines})\n\n${numbered}`;
+}
+
+// Explains one lesson, trying `order` in turn. Returns { provider, blocks } or throws with what was tried.
+async function explainLesson(id, lessonId, order, settings, { onNote, skip } = {}) {
+  const src = lessonSource(id, lessonId);
+  if (!src) throw new Error('Lesson not found');
+  const prompt = lessonPrompt(id, src);
+  const tried = [];
+  for (const provider of order) {
+    if (skip?.has(provider)) continue;
+    if (!isFreeProvider(provider) && guardCap(provider, usage.estimate(provider, lessonCalls(prompt.length)), settings)) { tried.push(`${WHO[provider]}: over your cap`); continue; }
+    onNote?.(`${WHO[provider]}…`);
+    const model = modelFor(provider, settings, 'lesson');
+    const r = await callAI(provider, settings, { system: LESSON_SYSTEM + '\n' + (LEVEL_TEXT[settings.level] || ''), prompt, schema: LESSON_SCHEMA, model, effort: 'low', onModel: (m) => onNote?.(`${WHO[provider]} · ${m}`) });
+    usage.record({ provider, model, task: 'lesson', projectId: id, usage: r.usage });
+    if (r.usage?.limits && !isFreeProvider(provider)) usage.setSnapshot(provider, r.usage.limits);
+    if (!r.ok || !r.data) {
+      tried.push(`${WHO[provider]}: ${short(r.error || 'unusable answer')}`);
+      if (skip && isExhausted(r.error)) skip.add(provider); // tell the other workers right away
+      continue;
+    }
+    const first = src.lesson.startLine, last = first + src.lines.length - 1;
+    const d = r.data;
+    const blocks = (d.blocks || []).map((b) => ({ ...b, startLine: Math.max(first, b.startLine), endLine: Math.min(last, Math.max(b.startLine, b.endLine)) }))
+      .filter((b) => b.startLine <= last && b.endLine >= first).sort((x, y) => x.startLine - y.startLine);
+    if (!blocks.length) { tried.push(`${WHO[provider]}: explained nothing`); continue; }
+    const gapLines = [...new Set((d.gapLines || []).filter((n) => n >= first && n <= last && src.lines[n - first].trim().length > 2))];
+    const quiz = (d.quiz || []).filter((q) => q.options?.length >= 2 && q.answer >= 0 && q.answer < q.options.length).slice(0, 3);
+    writeJSON(lessonFile(id, lessonId), { overview: d.overview, blocks, gapLines, quiz, provider, model: r.usage?.model || model || 'default', createdAt: new Date().toISOString(), tried });
+    return { provider, blocks: blocks.length, tried };
+  }
+  const e = new Error(tried.length ? tried.join(' · ') : 'No AI available.');
+  e.tried = tried;
+  throw e;
+}
+
+export function startLesson(id, lessonId, { order = [] } = {}) {
   const settings = loadSettings();
-  provider = provider || settings.provider;
+  if (!order.length) return { error: 'No AI is connected yet.' };
   const src = lessonSource(id, lessonId);
   if (!src) return { error: 'Lesson not found' };
-  const an = loadAnalysis(id);
-  const numbered = src.lines.map((l, i) => `${String(src.lesson.startLine + i).padStart(4)} | ${l}`).join('\n');
-  const est = freeai.isFree(provider) ? freeai.freeEstimate(provider, 1) : usage.estimate(provider, lessonCalls(numbered.length));
-  const blocked = force ? null : guardCap(provider, est, settings);
-  if (blocked) return { error: blocked };
-  const who = WHO[provider] || provider;
-  const job = newJob('lesson', id, [`${who[0].toUpperCase() + who.slice(1)} is explaining ${src.lesson.path.split('/').pop()}`, 'Checking the explanation against the code']);
+  const est = estimateOne(order[0], lessonCalls(lessonPrompt(id, src).length));
+  const job = newJob('lesson', id, [`Explaining ${src.lesson.path.split('/').pop()}`, 'Checking the explanation against the code']);
   (async () => {
     try {
       step(job, 0);
-      const flows = an.flows.filter((f) => f.steps.some((s) => s.path === src.lesson.path)).map((f) => `${f.name}: ` + f.steps.map((s) => s.path).join(' -> ')).join('\n');
-      const prompt = `App: ${an.summary}\nStack: ${JSON.stringify(an.stack)}\nFlows through this file:\n${flows || '(none)'}\n` +
-        `Other files in the app: ${Object.values(an.layers).flat().map((f) => f.path).slice(0, 80).join(', ')}\n\n` +
-        `Lesson: ${src.lesson.title}. Goal: ${src.lesson.goal}\nFile: ${src.lesson.path} (lines ${src.lesson.startLine}-${src.lesson.startLine + src.lines.length - 1} of ${src.totalLines})\n\n${numbered}`;
-      const model = provider === 'codex' ? settings.codexModel || undefined : isFreeProvider(provider) ? undefined : settings.claudeModels.lesson;
-      const r = await callAI(provider, settings, { system: LESSON_SYSTEM + '\n' + (LEVEL_TEXT[settings.level] || ''), prompt, schema: LESSON_SCHEMA, model, effort: 'low', onModel: (m) => { job.steps[0].note = `using ${m}`; } });
-      usage.record({ provider, model, task: 'lesson', projectId: id, usage: r.usage });
-      if (r.usage?.limits) usage.setSnapshot(provider, r.usage.limits);
-      if (!r.ok || !r.data) throw new Error(r.error || 'The AI answer was not valid JSON.');
-      step(job, 0, 'done');
-      step(job, 1);
-      const first = src.lesson.startLine, last = first + src.lines.length - 1;
-      const d = r.data;
-      const blocks = (d.blocks || []).map((b) => ({ ...b, startLine: Math.max(first, b.startLine), endLine: Math.min(last, Math.max(b.startLine, b.endLine)) }))
-        .filter((b) => b.startLine <= last && b.endLine >= first).sort((x, y) => x.startLine - y.startLine);
-      const gapLines = [...new Set((d.gapLines || []).filter((n) => n >= first && n <= last && src.lines[n - first].trim().length > 2))];
-      const quiz = (d.quiz || []).filter((q) => q.options?.length >= 2 && q.answer >= 0 && q.answer < q.options.length).slice(0, 3);
-      writeJSON(lessonFile(id, lessonId), { overview: d.overview, blocks, gapLines, quiz, provider, model: r.usage?.model || model || 'default', createdAt: new Date().toISOString(), estimateWeekly: est.weekly });
-      step(job, 1, 'done', `${blocks.length} explained blocks`);
+      const r = await explainLesson(id, lessonId, order, settings, { onNote: (n) => { job.steps[0].note = n; } });
+      step(job, 0, 'done', `by ${WHO[r.provider]}${r.tried.length ? ` (after ${r.tried.map((t) => t.split(':')[0]).join(', ')} couldn’t)` : ''}`);
+      step(job, 1, 'done', `${r.blocks} explained blocks`);
       job.status = 'done';
-    } catch (e) {
-      const i = job.steps.findIndex((s) => s.state === 'doing');
-      if (i > -1) step(job, i, 'error');
-      job.status = 'error'; job.error = String(e.message || e);
-    }
+    } catch (e) { fail(job, new Error('None of your AIs could explain this part. ' + e.message)); }
   })();
   return { job, estimate: est };
+}
+
+// Gets several lessons ready at once: one worker per AI, so free limits add up.
+export function startBatch(id, lessonIds, { order = [], maxParallel = 4 } = {}) {
+  const settings = loadSettings();
+  const todo = lessonIds.filter((lid) => !fs.existsSync(lessonFile(id, lid)));
+  if (!order.length) return { error: 'No AI is connected yet.' };
+  if (!todo.length) return { error: 'Those lessons are already explained.' };
+  const an = loadAnalysis(id);
+  const title = (lid) => { const l = an.lessons.find((x) => x.id === lid); return `${lid.slice(1)}. ${l?.title || lid}`; };
+  const job = newJob('batch', id, todo.map(title));
+  job.workers = order.slice(0, Math.min(maxParallel, order.length, todo.length));
+  const queue = todo.map((lid, i) => ({ lid, i }));
+  const out = new Set(); // AIs that ran out during this batch
+  const counts = {};
+  const worker = async (home) => {
+    for (;;) {
+      const item = queue.shift(); if (!item) return;
+      const mine = [home, ...order.filter((p) => p !== home)];
+      if (mine.every((p) => out.has(p))) { step(job, item.i, 'error', 'all your AIs are out for now'); continue; }
+      step(job, item.i, 'doing', `${WHO[home]}…`);
+      try {
+        const r = await explainLesson(id, item.lid, mine, settings, { skip: out, onNote: (n) => { job.steps[item.i].note = n; } });
+        counts[r.provider] = (counts[r.provider] || 0) + 1;
+        for (const t of r.tried) { const who = order.find((p) => t.startsWith(WHO[p] + ':')); if (who && isExhausted(t)) out.add(who); }
+        step(job, item.i, 'done', `by ${WHO[r.provider]}`);
+      } catch (e) {
+        for (const t of e.tried || []) { const who = order.find((p) => t.startsWith(WHO[p] + ':')); if (who && isExhausted(t)) out.add(who); }
+        step(job, item.i, 'error', short(e.message));
+      }
+    }
+  };
+  (async () => {
+    await Promise.all(job.workers.map((w) => worker(w)));
+    const failed = job.steps.filter((s) => s.state === 'error').length;
+    job.summary = { byAI: Object.entries(counts).map(([p, n]) => ({ id: p, name: WHO[p], n })), failed, ranOut: [...out].map((p) => WHO[p]) };
+    job.status = failed === job.steps.length ? 'error' : 'done';
+    if (job.status === 'error') job.error = 'None of the lessons could be explained. ' + (job.summary.ranOut.length ? `Out for now: ${job.summary.ranOut.join(', ')}.` : '');
+  })();
+  return { job };
 }

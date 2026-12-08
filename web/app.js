@@ -34,6 +34,13 @@ function renderTop(tab) {
   const st = S.state; if (!st) return;
   const prov = st.settings.provider, ps = st.providers[prov];
   const u = ps?.usage;
+  const team = st.team?.routes;
+  if (st.settings.aiMode !== 'one' && st.team && st.team.team.filter((t) => t.on).length > 1) {
+    const on = st.team.team.filter((t) => t.on).length;
+    $('#aiPill').href = '#/';
+    $('#aiPill').innerHTML = `<span>${on} AIs</span><span class="sub">${esc(NAME[team.analysis[0]?.id] || '')} maps · ${esc(NAME[team.lesson[0]?.id] || '')} explains</span>`;
+    return;
+  }
   if (isFreeId(prov)) {
     const f = st.providers.free?.[prov];
     const d = f?.usage?.daily;
@@ -76,6 +83,43 @@ window.addEventListener('hashchange', route);
 async function refreshState(force) {
   S.state = await api('GET', '/api/state' + (force ? '?refresh=1' : ''));
   renderTop();
+}
+
+
+// ---------------- AI team ----------------
+function teamPanel(st) {
+  const t = st.team; if (!t || !t.team.length) return '';
+  const one = t.mode === 'one';
+  const chain = (task) => {
+    const r = t.routes[task] || [];
+    if (!r.length) return '<span class="err">no AI available</span>';
+    return `<b>${esc(NAME[r[0].id])}</b> <span class="sub">${esc(r[0].why)}</span>${r.length > 1 ? `<div class="sub">then ${r.slice(1).map((x) => esc(NAME[x.id])).join(' → ')}</div>` : ''}`;
+  };
+  const pinSel = (task) => `<select class="sel" data-pin="${task}"><option value="">Auto</option>${t.team.filter((x) => x.on).map((x) => `<option value="${x.id}" ${t.pin[task] === x.id ? 'selected' : ''}>${esc(NAME[x.id])}</option>`).join('')}</select>`;
+  return `<div class="field"><label class="k">How Unvibe uses your AIs</label>
+    <div class="seg" id="aiMode"><button data-v="auto" class="${one ? '' : 'on'}">Use them together</button><button data-v="one" class="${one ? 'on' : ''}">Use only the one I pick</button></div>
+    ${one ? '<div class="sub" style="margin-top:6px">Pick the AI with the round button above.</div>' : `
+    <div class="team">
+      ${t.team.map((x) => `<label class="tm"><input type="checkbox" data-team="${x.id}" ${x.on ? 'checked' : ''}><span>${esc(NAME[x.id])}</span><span class="sub">${esc(x.strengths || '')}</span></label>`).join('')}
+    </div>
+    <div class="routes">
+      <div class="rt"><div class="k">Map the app · plan lessons</div><div>${chain('analysis')}</div><div>${pinSel('analysis')}</div></div>
+      <div class="rt"><div class="k">Explain lessons</div><div>${chain('lesson')}</div><div>${pinSel('lesson')}</div></div>
+    </div>
+    <div class="sub" style="margin-top:6px">If one runs out or fails, the next one takes over by itself. “Get lessons ready” uses them all at the same time.</div>`}
+    <div class="team"><label class="tm" style="margin-top:6px"><input type="checkbox" id="localOnly" ${t.localOnly ? 'checked' : ''}><span>Keep my code on this computer</span><span class="sub">only use Ollama / LM Studio</span></label></div>
+  </div>`;
+}
+function bindTeam() {
+  const save = async (patch) => { S.state.settings = await api('POST', '/api/settings', patch); await refreshState(); renderHome(); };
+  const m = $('#aiMode'); if (m) m.onclick = (e) => { const b = e.target.closest('button'); if (b) save({ aiMode: b.dataset.v }); };
+  $$('[data-team]').forEach((c) => c.onchange = () => save({ teamOff: { ...(S.state.settings.teamOff || {}), [c.dataset.team]: !c.checked } }));
+  $$('[data-pin]').forEach((sel) => sel.onchange = () => save({ pin: { ...(S.state.settings.pin || {}), [sel.dataset.pin]: sel.value } }));
+  const lo = $('#localOnly'); if (lo) lo.onchange = () => save({ localOnly: lo.checked });
+}
+function routeLine(order) {
+  if (!order?.length) return '';
+  return `${esc(NAME[order[0]])} will do this${order.length > 1 ? `; if it can’t, ${order.slice(1, 4).map((x) => esc(NAME[x])).join(', then ')}` : ''}.`;
 }
 
 // ---------------- home ----------------
@@ -126,7 +170,7 @@ function provRow(p, st, settings) {
 
 function renderHome() {
   const st = S.state, set = st.settings;
-  view.innerHTML = `<div class="home">
+  view.innerHTML = `<div class="home ${set.aiMode === 'one' ? 'mode-one' : 'mode-auto'}">
     <div class="left">
       <div><h1>Learn the app you already have</h1><p>Point Unvibe at your repo. It builds a course from your own code, in the order a developer would build it, and you rebuild it by hand.</p></div>
       <div class="field"><label class="k" for="src">Your repo</label>
@@ -140,6 +184,7 @@ function renderHome() {
         ${freeRows(st, set)}
         <div style="margin-top:8px"><a class="btn${connectedFree(st).length ? '' : ' pri'}" href="#/connect">${connectedFree(st).length ? 'Connect another free AI' : 'Connect a free AI'} →</a></div>
         <div class="sub" style="margin-top:6px">Gemini, Groq, NVIDIA, OpenRouter, or AI on your own computer (Ollama, LM Studio). Step-by-step help included.</div></div>
+      ${teamPanel(st)}
       <div class="field"><label class="k">Where you're starting</label>
         <div class="seg" id="level">${[['new', 'Never written code'], ['read', 'I can read some code'], ['write', 'I write code']].map(([v, t]) => `<button data-v="${v}" class="${set.level === v ? 'on' : ''}">${t}</button>`).join('')}</div>
         <div class="sub" style="margin-top:6px">Changes how much the explanations assume.</div></div>
@@ -164,6 +209,7 @@ function renderHome() {
     } catch (e) { $('#scanErr').textContent = e.message; } finally { b.disabled = false; b.textContent = 'Scan'; }
   };
   $('#scanBtn').onclick = doScan;
+  bindTeam();
   $('#src').onkeydown = (e) => { if (e.key === 'Enter') doScan(); };
   $('#refreshAI').onclick = async () => { await refreshState(true); renderHome(); };
   $$('[data-login]').forEach((b) => b.onclick = async (e) => {
@@ -199,6 +245,7 @@ function langBlock(inv) {
 
 function estimateCard(est, scope) {
   const e = est[scope], set = S.state.settings;
+  if (e.none) return `<div class="est"><div class="big" style="font-size:18px">No AI available</div><p class="muted">Connect an AI first.</p><a class="btn pri" href="#/connect">Connect a free AI</a></div>`;
   if (e.free) {
     const oc = e.provider === 'opencode';
     const m = oc ? S.state.providers.opencode?.modelInfo?.name : S.state.providers.free?.[e.provider]?.model;
@@ -211,6 +258,7 @@ function estimateCard(est, scope) {
       <p class="muted" style="font-size:12.8px;margin:8px 0 0">${oc ? 'Runs on OpenCode’s free models. They are often busy or limited.' : `Uses your free ${esc(NAME[e.provider])} allowance; no subscription needed.`}
       ${e.trimmed ? ' <b style="color:var(--acc);font-weight:500">This repo is bigger than this AI can read at once, so it gets a shortened overview.</b> Gemini or NVIDIA can read much more.' : ''}</p>
       <div class="seg" id="scope" style="margin-top:12px"><button data-s="all" class="${scope === 'all' ? 'on' : ''}">Whole repo</button><button data-s="core" class="${scope === 'core' ? 'on' : ''}">Skip tests, docs, styles</button></div>
+      <div class="sub" style="margin-top:8px">${routeLine(e.order)}</div>
       <div class="inline" style="margin-top:14px"><button class="btn pri" id="go">Analyze for free</button><a class="link" href="#/">Change AI</a></div>
       <div class="err" id="goErr" style="margin-top:8px"></div></div>`;
   }
@@ -224,14 +272,14 @@ function estimateCard(est, scope) {
     <div class="sub" style="margin-top:8px">${e.fiveHour >= 1 ? `About ${e.fiveHour}% of your 5-hour window. ` : ''}${e.calibrated ? 'Based on what earlier runs actually used on your plan.' : 'Rough until your first run. Unvibe measures the real % used and gets more accurate.'}</div>
     <div class="seg" id="scope" style="margin-top:12px"><button data-s="all" class="${scope === 'all' ? 'on' : ''}">Whole repo</button><button data-s="core" class="${scope === 'core' ? 'on' : ''}">Skip tests, docs, styles</button></div>
     <div class="sub" style="margin-top:8px">Line-by-line explanations are made later, one lesson at a time, when you open it.</div>
+    <div class="sub" style="margin-top:8px">${routeLine(e.order)}</div>
     <div class="inline" style="margin-top:14px"><button class="btn pri" id="go">Analyze with ${NAME[e.provider]}</button><a class="link" href="#/">Change AI</a></div>
     <div class="err" id="goErr" style="margin-top:8px"></div></div>`;
 }
 
 function renderOverview() {
   const p = S.project, inv = p.inventory;
-  const pid = S.state.settings.provider;
-  const prov = isFreeId(pid) ? { loggedIn: !!S.state.providers.free?.[pid]?.connected } : S.state.providers[pid];
+  const prov = { loggedIn: (S.state.team?.routes?.analysis || []).length > 0 };
   let scope = 'all';
   view.innerHTML = `<div class="over">
     <div class="left">
@@ -318,6 +366,7 @@ function renderPath() {
         ${[['Frontend', st.frontend], ['Backend', st.backend], ['Database', st.database], ['Auth', st.auth]].filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}
         ${st.run?.length ? `<dt>Run it</dt><dd class="mono" style="font-size:11.5px">${st.run.map(esc).join('<br>')}</dd>` : ''}
       </dl>
+      ${prepPanel(p, an)}
       <h3>Worth knowing</h3>
       <div class="sub" style="margin-bottom:6px">Things in your code to understand before you ship.</div>
       ${an.findings.length ? an.findings.map((f) => `<div class="flag"><div class="h"><i class="${esc(f.kind)}">${esc(f.kind)}</i>${esc(f.title)}</div><div class="w">${esc(f.path)}</div><p>${esc(f.detail)}</p></div>`).join('') : '<div class="flag"><p>Nothing flagged from the overview.</p></div>'}
@@ -325,10 +374,46 @@ function renderPath() {
       <div class="sub" style="margin-top:18px">Analyzed with ${an.used?.free ? `${esc(NAME[an.provider])} (${esc(an.model)}, free)` : NAME[an.provider] || an.provider}${an.used?.actualWeekly != null ? ` · used ${an.used.actualWeekly}% of weekly` : ''}.</div>
       <div style="margin-top:8px"><button class="link" id="reanalyze">Analyze again</button></div>
     </aside></div>`;
+  bindPrep(p);
   $('#reanalyze').onclick = async () => {
     if (!confirm('Analyze this repo again? Lessons you finished stay marked as done.')) return;
     S.project.analysis = null; S.project.estimates = await api('GET', `/api/projects/${p.meta.id}/estimates`); renderTop(); renderOverview();
   };
+}
+
+
+function prepPanel(p, an) {
+  const left = an.lessons.filter((l) => !p.explained[l.id] && !p.progress[l.id]?.done).length;
+  const lessonAIs = S.state.team?.routes?.lesson || [];
+  if (!left) return `<div class="prep"><h3>Lessons ready</h3><div class="sub">Every lesson has its explanations.</div></div>`;
+  const par = Math.min(4, lessonAIs.length);
+  return `<div class="prep" id="prep"><h3>Get lessons ready</h3>
+    <div class="sub" style="margin-bottom:8px">${left} lesson${left > 1 ? 's' : ''} still need explaining. ${par > 1 ? `Your ${par} AIs work on them at the same time (${lessonAIs.slice(0, par).map((x) => esc(NAME[x.id])).join(', ')}), so free limits add up.` : lessonAIs.length ? `${esc(NAME[lessonAIs[0].id])} explains them in the background.` : 'Connect an AI first.'}</div>
+    <div class="inline">${[5, 15].filter((n) => n < left).map((n) => `<button class="btn sm" data-prep="${n}">Next ${n}</button>`).join('')}<button class="btn sm" data-prep="${left}">All ${left}</button></div>
+    <div id="prepOut" style="margin-top:8px"></div></div>`;
+}
+function bindPrep(p) {
+  $$('[data-prep]').forEach((b) => b.onclick = async () => {
+    $$('[data-prep]').forEach((x) => { x.disabled = true; });
+    try {
+      const r = await api('POST', `/api/projects/${p.meta.id}/prepare`, { count: +b.dataset.prep });
+      const out = $('#prepOut');
+      const icon = { todo: '○', doing: '●', done: '✓', error: '✕' };
+      const tick = async () => {
+        const j = await api('GET', `/api/jobs/${r.job.id}`);
+        const done = j.steps.filter((s) => s.state === 'done').length;
+        out.innerHTML = `<div class="sub" style="margin-bottom:4px">${done}/${j.steps.length} ready${j.workers ? ` · working: ${j.workers.map((w) => esc(NAME[w])).join(', ')}` : ''}</div>
+          <div class="jsteps small">${j.steps.map((s) => `<div class="jstep ${s.state}"><i>${icon[s.state]}</i><div>${esc(s.label)}${s.note ? `<span class="n">${esc(s.note)}</span>` : ''}</div></div>`).join('')}</div>
+          ${j.summary ? `<div class="sub" style="margin-top:6px">${j.summary.byAI.map((x) => `${esc(x.name)} ${x.n}`).join(' · ')}${j.summary.ranOut.length ? ` · ran out: ${esc(j.summary.ranOut.join(', '))}` : ''}</div>` : ''}`;
+        if (j.status === 'running') return setTimeout(tick, 1200);
+        S.project = await api('GET', `/api/projects/${p.meta.id}`);
+        $$('[data-prep]').forEach((x) => { x.disabled = false; });
+        toast(j.status === 'done' ? `${done} lessons ready.` : (j.error || 'Could not prepare lessons.'));
+        if (j.status === 'done') setTimeout(() => { if (location.hash.endsWith('/path')) renderPath(); }, 2500);
+      };
+      tick();
+    } catch (e) { toast(e.message); $$('[data-prep]').forEach((x) => { x.disabled = false; }); }
+  });
 }
 
 // ---------------- map ----------------
@@ -450,9 +535,11 @@ async function renderWork(lid) {
   function renderExplain(n) {
     const ex = $('#ex');
     if (!detail) {
-      const e = L.estimate;
+      const e = L.estimate || {};
+      if (e.none) { ex.innerHTML = '<div class="explain-cta"><div class="big">No AI connected</div><p class="muted">Connect one to get explanations.</p><a class="btn pri" href="#/connect">Connect a free AI</a></div>'; return; }
       ex.innerHTML = `<div class="explain-cta"><div class="k">Explanations</div><div class="big">${e.free ? `Free <span class="sub" style="font-weight:400">· ${esc(NAME[e.provider])}${e.daily ? ` · ≈ ${pct(e.daily.jobPct)} of today` : ''}</span>` : `≈ ${e.weekly}% of your weekly ${NAME[e.provider]} limit`}</div>
         <p class="muted" style="margin:6px 0 12px;font-size:12.8px">${e.free ? esc(NAME[e.provider]) : NAME[e.provider]} reads this part and explains every block: what it does, why it's here, what breaks without it. It also unlocks Fill gaps, Recall and the checkpoint questions.</p>
+        <div class="sub" style="margin:-4px 0 10px">${routeLine(L.order)}</div>
         <button class="btn pri" id="explain">Explain this part</button><div class="err" id="exErr" style="margin-top:8px"></div></div>
         <p class="sub" style="margin-top:14px">You can start typing in Copy mode right away.</p>`;
       $('#explain').onclick = () => explain(false);

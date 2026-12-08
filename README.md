@@ -6,6 +6,7 @@
 - **Runs on your computer.** It's a local web app at `http://127.0.0.1:4317`. Your code stays on your machine.
 - **Uses your own AI subscription.** Claude (through Claude Code) or ChatGPT (through the Codex CLI). You sign in on Claude's or OpenAI's own page; Unvibe never sees your password.
 - **Or a free AI, no subscription.** Guided setup for Google Gemini, Groq, NVIDIA, OpenRouter, AI on your own computer (Ollama, LM Studio), plus NYO, Hugging Face, or any OpenAI-compatible server. You paste a key and press Connect; for Ollama there's a one-click model download.
+- **Several AIs at once.** Connect more than one and Unvibe gives each job to the one that suits it (a big-context AI maps the app, the fastest one explains lessons). If one runs out, the next takes over. "Get lessons ready" uses them all in parallel so the free limits add up.
 - **Shows cost as a % of your plan, not tokens.** Before anything runs: "≈ 0.2% of your weekly Claude limit". The percentages come from the provider and get more accurate after each run.
 - **Free.**
 
