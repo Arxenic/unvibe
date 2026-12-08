@@ -22,6 +22,23 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.ad
 const S = { state: null, project: null, projectId: null, catalog: null };
 
 // ---------------- top bar ----------------
+// Parts with nothing technical to type: documentation files, or parts that are only comments.
+const DOC_FILE = /\.(md|mdx|markdown|txt|rst|adoc)$|(^|\/)(LICENSE|LICENCE|CHANGELOG|CONTRIBUTING|AUTHORS|NOTICE|CODE_OF_CONDUCT)(\.\w+)?$/i;
+const BLOCK_CLOSE = { '/*': '*/', '<!--': '-->', '{/*': '*/}', '"""': '"""', "'''": "'''" };
+function nothingToType(lesson, lines) {
+  if (lesson.kind === 'commands') return null;
+  if (DOC_FILE.test(lesson.path)) return /readme/i.test(lesson.path) ? 'This is the README: the project’s description and instructions, written for people. There’s no code to learn from typing it.' : 'This is a documentation file, written for people. There’s no code to learn from typing it.';
+  let inBlock = null, code = 0, comment = 0;
+  for (const raw of lines) {
+    const l = raw.trim(); if (!l) continue;
+    if (inBlock) { comment++; if (l.includes(inBlock)) inBlock = null; continue; }
+    if (/^(\/\/|#(?!!)|--\s|;|%)/.test(l)) { comment++; continue; }
+    const open = l.match(/^(\/\*|<!--|\{\/\*|"""|''')/);
+    if (open) { comment++; const close = BLOCK_CLOSE[open[1]]; if (!l.slice(open[1].length).includes(close)) inBlock = close; continue; }
+    code++;
+  }
+  return code + comment >= 3 && comment / (code + comment) >= 0.9 ? 'This part is all comments: notes written for people, not code that runs.' : null;
+}
 const lnum = (id) => (/^C/.test(id) ? '$' + id.slice(1) : id.slice(1));
 function pct(v) { return v == null ? '—' : (Math.round(v * 10) / 10) + '%'; }
 function renderTop(tab) {
@@ -373,7 +390,7 @@ function renderPath() {
         const l = an.lessons.find((x) => x.id === id), d = p.progress[id]?.done, isNext = nx?.id === id;
         return `<a class="lesson ${d ? 'done' : ''} ${isNext ? 'next' : ''}" href="#/p/${p.meta.id}/l/${id}">
           <span class="num">${lnum(id)}</span>
-          <div><div class="ti">${esc(l.title)}</div><div class="fi">${l.kind === 'commands' ? `${l.endLine} command${l.endLine === 1 ? '' : 's'} in the terminal` : `${esc(l.path)}${l.startLine > 1 || l.endLine < (fileLines[l.path] || 0) ? ` · lines ${l.startLine}–${l.endLine}` : ''}${l.command ? ' · starts with a command' : ''}`}</div></div>
+          <div><div class="ti">${esc(l.title)}</div><div class="fi">${l.kind === 'commands' ? `${l.endLine} command${l.endLine === 1 ? '' : 's'} in the terminal` : `${esc(l.path)}${l.startLine > 1 || l.endLine < (fileLines[l.path] || 0) ? ` · lines ${l.startLine}–${l.endLine}` : ''}${l.command ? ' · starts with a command' : ''}${DOC_FILE.test(l.path) ? ' · just read it, no code' : ''}`}</div></div>
           <div class="cs">${l.concepts.slice(0, 3).map((c) => `<span class="chip">${esc(c)}</span>`).join('')}</div>
           <div class="st">${p.ownWords?.[id] != null ? `<span class="ow" title="Best “in your own words” score">✎ ${p.ownWords[id]}/10</span> ` : ''}${d ? '✓ done' : isNext ? '<span class="btn pri sm">Start</span>' : p.explained[id] ? 'ready' : ''}</div></a>`;
       }).join('')}</div>`).join('')}
@@ -513,6 +530,7 @@ async function renderWork(lid) {
   const ch = an.chapters[lesson.chapter];
   const idx = an.lessons.indexOf(lesson), next = an.lessons[idx + 1];
   const key = `uv:${p.meta.id}:${lesson.id}`;
+  const readOnly = nothingToType(lesson, L.lines);
   view.innerHTML = `<div class="wb">
     <aside class="wb-left">
       <div class="k">Chapter ${lesson.chapter + 1}</div>
@@ -520,7 +538,7 @@ async function renderWork(lid) {
       ${ch.lessons.map((id) => { const l = an.lessons.find((x) => x.id === id); return `<a class="wl ${id === lesson.id ? 'on' : ''} ${p.progress[id]?.done ? 'done' : ''}" href="#/p/${p.meta.id}/l/${id}"><i>${p.progress[id]?.done ? '✓' : lnum(id)}</i><span>${esc(l.title)}</span><small>${esc(l.path.split('/').pop())}</small></a>`; }).join('')}
       <div style="padding:14px"><a class="link" href="#/p/${p.meta.id}/path">All lessons</a></div>
     </aside>
-    <div class="wb-mid ${lesson.command ? 'withcmd' : ''}">
+    <div class="wb-mid ${lesson.command || readOnly ? 'withcmd' : ''}">
       <div class="edhead">
         <div class="tab">${lesson.kind === 'commands' ? '<span class="mono">&gt;_</span> Terminal <small>type each command, the way a developer did</small>' : `${esc(lesson.path.split('/').pop())} <small>${esc(lesson.path)}${lesson.startLine > 1 || L.lines.length < L.totalLines ? ` · ${lesson.startLine}–${lesson.startLine + L.lines.length - 1}` : ''}</small>`}</div>
         <div class="modes" id="modes"><button data-m="copy" class="on" title="Your code is shown faintly; type over it">Copy</button><button data-m="gaps" title="Key lines hidden; write them from the spec">Fill gaps</button><button data-m="recall" title="Everything hidden; write it from the spec">Recall</button></div>
@@ -529,12 +547,20 @@ async function renderWork(lid) {
       ${lesson.command ? `<div class="cmdstrip" id="cmdstrip"><div class="k">First, in the terminal</div>
         <div class="cmdrow"><span class="mono pr">&gt;</span><input id="cmdin" class="mono" spellcheck="false" autocomplete="off" placeholder="${esc(lesson.command.cmd)}"><span class="cmdok" id="cmdok"></span></div>
         <div class="sub">${esc(lesson.command.what)} ${esc(lesson.command.why)}</div></div>` : ''}
+      ${readOnly && !lesson.command ? `<div class="skipbar" id="skipbar"><div><b>Nothing technical to type here.</b> ${esc(readOnly)} Read it to get the idea, then move on.</div>
+        <div class="inline"><button class="btn pri sm" id="markRead">${p.progress[lesson.id]?.done ? 'Read ✓' : 'Mark as read'}${next ? ', next lesson →' : ''}</button><button class="link" id="typeAnyway">Type it anyway</button></div></div>` : ''}
       <div class="editor ${lesson.kind === 'commands' ? 'term' : ''}" id="ed" aria-label="Code editor: type the code"></div>
       <div class="bottom"><div class="btabs"><button class="t on" data-bt="ck">Checkpoint</button><button class="t" data-bt="ow" id="owTab">In your own words${L.reflections?.length ? ` <span class="ow">✎ ${Math.max(...L.reflections.map((a) => a.score))}/10</span>` : ''}</button><span class="stat" id="stat"></span></div><div class="bpane" id="ck"></div><div class="bpane" id="owp" hidden></div></div>
     </div>
     <aside class="wb-right"><div class="ex" id="ex"></div></aside></div>`;
 
   let detail = L.detail;
+  if ($('#markRead')) $('#markRead').onclick = async () => {
+    p.progress[lesson.id] = { done: true };
+    await api('POST', `/api/projects/${p.meta.id}/progress`, { lessonId: lesson.id, done: true, mode: 'read', accuracy: 100 }).catch(() => {});
+    if (next) location.hash = `#/p/${p.meta.id}/l/${next.id}`; else { toast('Marked as read. That was the last lesson.'); renderWork(lesson.id); }
+  };
+  if ($('#typeAnyway')) $('#typeAnyway').onclick = () => { $('#skipbar').remove(); $('.wb-mid').classList.remove('withcmd'); $('#ed').focus(); };
   const ow = { attempts: L.reflections || [], draft: '', busy: false, err: '' };
   const autoLines = (d) => d ? d.blocks.filter((b) => b.typeIt === false).flatMap((b) => Array.from({ length: b.endLine - b.startLine + 1 }, (_, k) => b.startLine + k)) : [];
   const quizState = {};
@@ -617,11 +643,11 @@ async function renderWork(lid) {
     const pctTyped = Math.round(100 * ED.correctCount() / ED.target.length);
     ck.innerHTML = `${finished || p.progress[lesson.id]?.done ? `<div class="banner">Lesson done.${next ? ` <a class="btn pri sm" href="#/p/${p.meta.id}/l/${next.id}">Next: ${esc(next.title)} →</a>` : ' That was the last one.'} <a class="link" href="#/p/${p.meta.id}/app?file=${encodeURIComponent(lesson.path)}">See where this fits in your app</a></div>` : ''}
       <div class="tasktyped ${typedDone ? 'done' : ''}" title="This fills up by itself as you type. You don’t need to click it.">
-        <div>${typedDone ? '✓ You typed every line' : `To finish this lesson, type every line${lesson.kind === 'commands' ? ' (every command)' : ''}${detail && quiz.length ? ' and answer the questions below' : ''}`}<span class="q"> · ${pctTyped}% typed</span></div>
+        <div>${typedDone ? '✓ You typed every line' : readOnly ? 'Optional here: type it for practice, or use “Mark as read” above' : `To finish this lesson, type every line${lesson.kind === 'commands' ? ' (every command)' : ''}${detail && quiz.length ? ' and answer the questions below' : ''}`}<span class="q"> · ${pctTyped}% typed</span></div>
         <div class="tbar"><i style="width:${pctTyped}%"></i></div></div>
       ${detail ? quiz.map((q, i) => `<div class="ck ${quizState[i] ? 'done' : ''}"><span class="b qn" title="${quizState[i] ? 'Answered' : 'Pick an answer below'}">${quizState[i] ? '✓' : i + 1}</span><div><div>${esc(q.question)}</div>
         <div class="opts" data-q="${i}">${q.options.map((o, k) => `<button data-k="${k}" class="${quizState[i] && k === q.answer ? 'right' : ''}">${esc(o)}</button>`).join('')}</div><div class="fb" id="fb${i}">${quizState[i] ? esc(q.explain) : ''}</div></div></div>`).join('')
-        : `<div class="ck"><div class="q">Checkpoint questions appear after you press “Explain this part”.</div></div>`}
+        : readOnly ? '' : `<div class="q" style="font-size:12.8px">Checkpoint questions appear after you press “Explain this part”.</div>`}
       <div class="sub" style="margin-top:10px">Optional: <button class="link" id="toOw">explain it in your own words</button> and get a rating out of 10.</div>`;
     const to = $('#toOw'); if (to) to.onclick = () => showBottom('ow');
     renderOw();

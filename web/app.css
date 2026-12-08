@@ -482,3 +482,8 @@ svg.wires path.now{stroke:var(--acc);stroke-width:2;stroke-dasharray:5 4;animati
 .wbwd summary{cursor:pointer;color:var(--mute)}
 .wbwd summary:hover{color:var(--ink)}
 .wbwd .wbw{margin-top:6px}
+
+/* "nothing technical to type" bar */
+.skipbar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel);font-size:13px;color:var(--mute)}
+.skipbar b{color:var(--ink);font-weight:600}
+.skipbar .inline{gap:12px;flex:none}
