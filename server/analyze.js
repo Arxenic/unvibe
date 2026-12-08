@@ -9,7 +9,8 @@ import { newJob, step, fail } from './jobs.js';
 import { isExhausted } from './router.js';
 import fs from 'node:fs';
 import * as freeai from './freeai.js';
-import { projectCommands, generators, lineFacts, describe } from './setup.js';
+import { projectCommands, generators, lineFacts, describe, dependencyFacts } from './setup.js';
+import { TOOLS, fileWhat, breakdown, toolOf, createsOf, packagesOf } from './glossary.js';
 import { complexity, plan as tierPlan, TIERS, EFFORT_OUT } from './budget.js';
 export { complexity };
 
@@ -105,13 +106,71 @@ export function loadAnalysis(id) {
     lessons: [...lessons, ...an.lessons.map((l) => { const g = generatorOf(id, l); return { ...l, chapter: l.chapter + 1, ...(g ? { command: { cmd: g.cmd, title: g.title, what: g.what, why: g.why } } : {}) }; })] };
 }
 export const isCommandLesson = (lid) => /^C\d+$/.test(lid);
+// Command lessons are explained from the repo itself plus a plain-language glossary (no AI needed):
+// word by word, what the tool is, what each created file is for, and what each package does.
 export function commandDetail(id, lid) {
   const l = commandLessons(id)[+lid.slice(1) - 1]; if (!l) return null;
-  const blocks = l.commands.map((c, i) => ({ startLine: i + 1, endLine: i + 1, title: c.title, what: c.what, why: c.why,
-    ifRemoved: c.writes?.length ? `It writes or changes ${c.writes.join(', ')}. Skip it and those won’t exist (or won’t have these packages), so later steps fail.` : 'Later commands depend on it, so they would fail or run in the wrong place.',
-    spec: `${c.title}. ${c.what}`, typeIt: true, related: (c.writes || []).filter((w) => !w.endsWith('/')) }));
+  const inv = loadInventory(id);
+  const have = new Set(inv.files.map((f) => f.path));
+  const dirs = new Set(inv.files.flatMap((f) => f.path.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/') + '/')));
+  const exists = (p) => (p.endsWith('/') ? dirs.has(p) : have.has(p));
+  const shownTools = new Set();
+  const ctx = have.has('artisan') ? 'laravel' : [...have].some((p) => /^next\.config/.test(p)) ? 'next' : null;
+  const blocks = l.commands.map((c, i) => {
+    const k = toolOf(c.cmd);
+    const created = createsOf(c.cmd);
+    const isStarter = created.length > 0;
+    const files = [...new Set([...created.filter(exists), ...(c.writes || []).filter((w) => !created.length && exists(w))])]
+      .map((p) => ({ path: p, what: fileWhat(p, ctx) })).filter((f) => f.what);
+    const pk = packagesOf(c.cmd);
+    // explain each tool once per lesson (the first command that uses it), so the panel doesn't repeat itself
+    const tool = k && TOOLS[k] && !shownTools.has(k) && k !== 'terminal' ? TOOLS[k] : null;
+    if (tool) shownTools.add(k);
+    return { startLine: i + 1, endLine: i + 1, title: c.title, what: c.what,
+      why: isStarter && k && TOOLS[k] ? `Writing these setup files by hand is slow and easy to get wrong, so every ${TOOLS[k].name} project starts from this starter. You then add your own pages and code on top.` : c.why,
+      ifRemoved: isStarter ? 'Nothing after it works: there is no project folder yet, so every later command fails.' : c.writes?.length ? `It writes or changes ${c.writes.join(', ')}. Skip it and those won’t exist (or won’t have these packages), so later steps fail.` : 'Later commands depend on it, so they would fail or run in the wrong place.',
+      spec: `${c.title}. ${c.what}`, typeIt: true, related: (c.writes || []).filter((w) => !w.endsWith('/') && exists(w)),
+      parts: breakdown(c.cmd), tool, files, creates: isStarter || /^(mkdir|npx shadcn\S* add|php artisan make:|npx supabase (functions|migration) new)/.test(c.cmd), packages: pk ? pk.names.map((name) => ({ name, manager: pk.manager })) : [] };
+  });
   return { overview: 'These are the commands a developer types to create this project. Each one writes files for you: that’s why nobody types package.json, composer.json or the empty migration and controller files from scratch.',
-    blocks, gapLines: blocks.filter((_, i) => i % 3 === 1).map((b) => b.startLine), quiz: [], kind: 'commands', provider: 'unvibe', model: 'from your repo' };
+    blocks, gapLines: blocks.filter((_, i) => i % 3 === 1).map((b) => b.startLine), quiz: commandQuiz(blocks, lid), kind: 'commands', provider: 'unvibe', model: 'from your repo' };
+}
+// Adds what each package is (from npm / Packagist / PyPI), whether it's front end or back end, and where it's used.
+export async function enrichCommandDetail(id, detail) {
+  if (!detail?.blocks.some((b) => b.packages?.length)) return detail;
+  const facts = Object.values(dependencyFacts(loadMeta(id), loadInventory(id)));
+  const want = {};
+  for (const b of detail.blocks) for (const p of b.packages) {
+    const f = facts.find((x) => x.name === p.name && (p.manager === 'npm' ? /package\.json$/ : p.manager === 'composer' ? /composer\.json$/ : /requirements|pyproject/).test(x.manifest));
+    if (f) want[f.manifest + ':' + f.name] = f;
+  }
+  await describe(want).catch(() => {});
+  for (const b of detail.blocks) b.packages = b.packages.map((p) => {
+    const f = Object.values(want).find((x) => x.name === p.name);
+    return f ? { ...p, side: f.side, dev: f.dev, what: f.description, usedIn: f.usedIn.slice(0, 3), note: f.note } : p;
+  });
+  return detail;
+}
+// Checkpoint questions for command lessons, built from the glossary: "What is package.json for?"
+function commandQuiz(blocks, seedKey) {
+  let seed = [...seedKey].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) >>> 0;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32);
+  const shuffle = (a) => a.map((x) => [rnd(), x]).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
+  const fileFacts = blocks.flatMap((b) => b.files || []);
+  const allFileWhats = ['package.json', 'composer.json', '.env', 'node_modules/', 'public/', 'src/pages/', 'routes/', 'database/migrations/', 'vendor/', 'tsconfig.json', 'index.html'].map(fileWhat);
+  const qs = [];
+  const ask = (question, right, pool) => {
+    const wrong = shuffle(pool.filter((w) => w && w !== right)).slice(0, 2);
+    if (wrong.length < 2) return;
+    const options = shuffle([right, ...wrong]);
+    qs.push({ question, options, answer: options.indexOf(right), explain: right });
+  };
+  const tool = blocks.find((b) => b.tool)?.tool;
+  if (tool) ask(`What is ${tool.name}?`, tool.what, Object.values(TOOLS).map((t) => t.what).filter((w) => w !== tool.what));
+  for (const f of shuffle(fileFacts).slice(0, 2)) ask(`What is ${f.path} for?`, f.what, allFileWhats);
+  if (qs.length < 2 && blocks.some((b) => b.parts?.[0]?.text === 'cd'))
+    ask('Why do you type cd before the next commands?', 'Commands run in the folder your terminal is in, so you move into the project folder first.', ['It downloads the project’s packages.', 'It creates a copy of the project.', 'It saves your work to GitHub.']);
+  return qs.slice(0, 3);
 }
 
 export const WHO = new Proxy({ claude: 'Claude', codex: 'ChatGPT' }, { get: (t, k) => t[k] || freeai.byId(k)?.name });

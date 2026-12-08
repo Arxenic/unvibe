@@ -3,6 +3,7 @@
 // Also: facts about every package in its manifests (front end / back end / tooling, where it's used,
 // which command added it) so manifest lessons are explained line by line while the learner types.
 import fs from 'node:fs';
+import { plainPackage } from './glossary.js';
 import path from 'node:path';
 import { HOME, readJSON, writeJSON } from './config.js';
 
@@ -48,7 +49,8 @@ export function dependencyFacts(meta, inventory) {
         const re = new RegExp(`(?:from\\s+|import\\s*\\(\\s*|require\\(\\s*|import\\s+)['"\`]${name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}(?:/[^'"\`]*)?['"\`]`);
         const usedIn = code.filter((p) => p.startsWith(dir) && /\.(m?[jt]sx?|cjs|vue|svelte|astro)$/.test(p) && re.test(T(p))).slice(0, 6);
         let side;
-        if (TOOLING.test(name) || (dev && !usedIn.length)) side = 'tooling';
+        const configOnly = usedIn.length && usedIn.every((u) => /(^|\/)[\w.-]*\.config\.[cm]?[jt]s$|(^|\/)(vite|astro|tailwind|postcss|next|svelte|nuxt)\.config/.test(u));
+        if (TOOLING.test(name) || (dev && !usedIn.length) || configOnly) side = 'tooling';
         else if (usedIn.length) side = usedIn.every(isFrontFile) ? 'front end' : usedIn.some(isFrontFile) ? 'front end and back end' : 'back end';
         else side = FRONT_HINT.test(name) ? 'front end' : BACK_HINT.test(name) ? 'back end' : 'unknown';
         const radix = name.match(/^@radix-ui\/react-([\w-]+)$/)?.[1];
@@ -102,7 +104,8 @@ export async function describe(facts, limit = 150) {
   };
   for (let i = 0; i < todo.length; i += 12) await Promise.all(todo.slice(i, i + 12).map(one));
   try { fs.mkdirSync(path.dirname(CACHE_FILE), { recursive: true }); writeJSON(CACHE_FILE, cache); } catch {}
-  for (const f of Object.values(facts)) f.description = cache[`${f.manager}:${f.name}`] || familyDescription(f.name);
+  // plain-language text first (written for beginners), then the registry's own description
+  for (const f of Object.values(facts)) f.description = plainPackage(f.name) || familyDescription(f.name) || cache[`${f.manager}:${f.name}`] || null;
   return facts;
 }
 
@@ -149,7 +152,7 @@ export function projectCommands(meta, inventory, attached = new Set(), opts = {}
   // ---- PHP / Laravel ----
   if (isLaravel) {
     const c = json(root, 'composer.json') || {};
-    add(create, `composer create-project laravel/laravel ${name}`, 'Create the Laravel project', 'Downloads a fresh Laravel starter project into a new folder: the folder structure, artisan, composer.json, package.json, config files and a working home page.', 'Nobody writes a Laravel project from an empty folder. Every Laravel app starts from this starter.', ['composer.json', 'artisan', 'app/', 'config/', 'routes/']);
+    add(create, `composer create-project laravel/laravel ${name}`, 'Create the Laravel project', `Downloads Laravel’s starter project into a new folder called ${name}. It already works: a home page, the folders every Laravel app uses, and its setup files filled in. The main files are listed below.`, 'Nobody writes a Laravel project from an empty folder. Every Laravel app starts from this starter.', ['composer.json', 'artisan', 'app/', 'config/', 'routes/']);
     add(create, `cd ${name}`, 'Go into the project folder', 'Moves your terminal into the new project folder, so the next commands run inside it.', 'Commands like php artisan and composer require only work inside the project.');
     const extra = Object.keys(c.require || {}).filter((p) => p !== 'php' && !p.startsWith('ext-') && !TEMPLATE.laravel.includes(p));
     for (const group of chunk(extra, 3)) add(create, `composer require ${group.join(' ')}`, 'Add PHP packages', `Downloads ${group.join(', ')} into vendor/ and adds ${group.length > 1 ? 'them' : 'it'} to the "require" list in composer.json.`, 'The back end uses these. Composer writes composer.json for you; you never type package lines by hand.', ['composer.json', 'composer.lock', 'vendor/']);
@@ -172,14 +175,14 @@ export function projectCommands(meta, inventory, attached = new Set(), opts = {}
     const ts = !!all.typescript || files.some((p) => p.startsWith(dir) && /\.tsx?$/.test(p));
     const enter = () => add(seq, `cd ${target}`, 'Go into the new folder', 'Moves your terminal into the folder that was just created.', 'npm install and npm run only work inside the folder that has package.json.');
     if (isLaravel && !dir) template = TEMPLATE.laravelNpm;
-    else if (all.next) { template = TEMPLATE.next; add(seq, `npx create-next-app@latest ${target}`, 'Create the Next.js app', 'Asks a few questions (TypeScript? Tailwind? App Router?) and creates a Next.js starter: package.json, the app/ folder and config files.', 'Next.js apps start from this starter, not from an empty folder.', [`${dir ? dir + '/' : ''}package.json`]); enter(); }
-    else if (all.astro) { template = TEMPLATE.astro; add(seq, `npm create astro@latest ${target}`, 'Create the Astro site', 'Creates an Astro starter: package.json, astro.config.mjs and src/pages/.', 'Astro sites start from this starter.', [`${dir ? dir + '/' : ''}package.json`]); enter(); }
+    else if (all.next) { template = TEMPLATE.next; add(seq, `npx create-next-app@latest ${target}`, 'Create the Next.js app', `Downloads Next.js’s starter project into a new folder called ${target}: a working website with its setup files filled in. It asks a few questions first (TypeScript? Tailwind? App Router?); the defaults are fine.`, 'Next.js apps start from this starter, not from an empty folder.', [`${dir ? dir + '/' : ''}package.json`]); enter(); }
+    else if (all.astro) { template = TEMPLATE.astro; add(seq, `npm create astro@latest ${target}`, 'Create the Astro site', `Downloads Astro’s starter project into a new folder called ${target}. It’s a small working website you can open right away, with its setup files already filled in. It asks a few questions first (which template, TypeScript or not); the defaults are fine.`, 'Astro sites start from this starter.', [`${dir ? dir + '/' : ''}package.json`]); enter(); }
     else if (all.nuxt) { template = TEMPLATE.nuxt; add(seq, `npx nuxi@latest init ${target}`, 'Create the Nuxt app', 'Creates a Nuxt starter project.', 'Nuxt apps start from this starter.'); enter(); }
     else if (all['@sveltejs/kit']) { template = TEMPLATE.sveltekit; add(seq, `npx sv create ${target}`, 'Create the SvelteKit app', 'Creates a SvelteKit starter project.', 'SvelteKit apps start from this starter.'); enter(); }
     else if (all.vite) {
       template = TEMPLATE.vite;
       const fw = all.vue ? 'vue' : all.svelte ? 'svelte' : all.react ? 'react' : 'vanilla';
-      add(seq, `npm create vite@latest ${target} -- --template ${fw}${ts && fw !== 'vanilla' ? '-ts' : ''}`, `Create the ${fw === 'vanilla' ? '' : fw[0].toUpperCase() + fw.slice(1) + ' '}app with Vite`, `Creates a Vite starter${fw !== 'vanilla' ? ` with ${fw}` : ''}: index.html, src/main, package.json and vite.config.`, 'Vite gives you a dev server that reloads the page the moment you save a file.', [`${dir ? dir + '/' : ''}package.json`, `${dir ? dir + '/' : ''}index.html`]);
+      add(seq, `npm create vite@latest ${target} -- --template ${fw}${ts && fw !== 'vanilla' ? '-ts' : ''}`, `Create the ${fw === 'vanilla' ? '' : fw[0].toUpperCase() + fw.slice(1) + ' '}app with Vite`, `Downloads a small working ${fw !== 'vanilla' ? fw[0].toUpperCase() + fw.slice(1) + ' ' : ''}app set up with Vite into a new folder called ${target}, with its setup files already filled in.`, 'Vite gives you a dev server that reloads the page the moment you save a file.', [`${dir ? dir + '/' : ''}package.json`, `${dir ? dir + '/' : ''}index.html`]);
       enter();
     } else {
       add(seq, `mkdir ${target}`, 'Make the folder', `Creates an empty folder for ${dir ? 'this part of the app' : 'the project'}.`, 'A plain Node.js project starts from an empty folder.');

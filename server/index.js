@@ -136,7 +136,7 @@ route('POST', '/api/projects/:id/analyze', async (req, q, body, { id }) => {
 });
 route('GET', '/api/projects/:id/lessons/:lid', async (req, q, body, { id, lid }) => {
   const src = A.lessonSource(id, lid); if (!src) throw httpErr(404, 'No such lesson');
-  const detail = A.isCommandLesson(lid) ? A.commandDetail(id, lid) : readJSON(A.lessonFile(id, lid));
+  const detail = A.isCommandLesson(lid) ? await A.enrichCommandDetail(id, A.commandDetail(id, lid)) : readJSON(A.lessonFile(id, lid));
   const chars = src.lines.join('\n').length + src.lines.length * 7;
   const cx = A.complexity(src.lesson, src.lines);
   const order = router.byTier(await orderFor('lesson').catch(() => []), cx.tier, chars, loadSettings());

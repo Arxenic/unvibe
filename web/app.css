@@ -464,3 +464,17 @@ svg.wires path.now{stroke:var(--acc);stroke-width:2;stroke-dasharray:5 4;animati
 .tier.t-simple{color:var(--ok);border-color:rgba(143,192,136,.45)}
 .tier.t-medium{color:var(--info);border-color:rgba(130,184,232,.45)}
 .tier.t-complex{color:var(--acc);border-color:var(--acc-line)}
+
+/* command lessons: word by word, files, packages */
+.wbw>div{padding:6px 0;border-top:1px solid var(--line)}
+.wbw>div:first-child{border-top:0;padding-top:2px}
+.wbw .mono{font-size:12px;color:var(--acc);word-break:break-all}
+.wbw p{margin:2px 0 0;font-size:12.8px}
+/* typing progress in the checkpoint pane (not a checkbox) */
+.tasktyped{margin:2px 0 12px;font-size:13px;cursor:default}
+.tasktyped .q{color:var(--mute)}
+.tasktyped.done{color:var(--ok)}
+.tbar{height:4px;border-radius:2px;background:var(--line2);margin-top:6px;overflow:hidden;max-width:420px}
+.tbar i{display:block;height:100%;background:var(--acc)}
+.tasktyped.done .tbar i{background:var(--ok)}
+.ck .b.qn{border-radius:50%;font:11px var(--mono);color:var(--mute);display:inline-flex;align-items:center;justify-content:center;cursor:default}

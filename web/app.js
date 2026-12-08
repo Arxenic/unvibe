@@ -563,6 +563,17 @@ async function renderWork(lid) {
       <div class="sub">${f.usedIn.length ? `Used in ${f.usedIn.map((u) => `<span class="mono">${esc(u)}</span>`).join(', ')}` : f.side === 'tooling' ? 'Used while building, not imported by your code.' : 'Not imported directly in your code (it may work behind the scenes).'}</div>
       ${f.addedBy ? `<div class="sub" style="margin-top:4px">Added with <span class="mono">${esc(f.addedBy)}</span>, so nobody typed this line by hand.</div>` : ''}</div>`;
   }
+  // Command lessons: word by word, what the tool is, the files it creates, the packages it adds
+  function cmdExtras(b) {
+    if (lesson.kind !== 'commands') return '';
+    const tick = (s) => esc(s).replace(/`([^`]+)`/g, '<span class="mono">$1</span>');
+    const SIDE = { 'front end': 'Front end', 'back end': 'Back end', 'front end and back end': 'Front + back end', tooling: 'Developer tool', unknown: 'Not imported directly' };
+    return `${b.parts?.length > 1 ? `<section><div class="k">Word by word</div><div class="wbw">${b.parts.map((x) => `<div><span class="mono">${esc(x.text)}</span><p>${tick(x.what)}</p></div>`).join('')}</div></section>` : ''}
+      ${b.tool ? `<section><div class="k">What is ${esc(b.tool.name)}?</div><p>${tick(b.tool.what)}</p></section>` : ''}
+      ${b.files?.length ? `<section><div class="k">${b.creates ? (b.files.length > 1 ? 'Files it creates' : 'File it creates') : (b.files.length > 1 ? 'Files it changes' : 'File it changes')}</div><div class="wbw">${b.files.map((f) => `<div><span class="mono">${esc(f.path)}</span><p>${tick(f.what)}</p></div>`).join('')}</div></section>` : ''}
+      ${b.packages?.length ? `<section><div class="k">${b.packages.length > 1 ? 'The packages' : 'The package'}</div><div class="wbw">${b.packages.map((x) => `<div><span class="mono">${esc(x.name)}</span>${x.side ? ` <span class="pside s-${esc(x.side.replace(/\W+/g, '-'))}">${esc(SIDE[x.side] || x.side)}${x.dev ? ' · dev only' : ''}</span>` : ''}
+          <p>${x.what ? esc(x.what) : '<span class="sub">No description from the package store.</span>'}${x.usedIn?.length ? `<br><span class="sub">Used in ${x.usedIn.map((u) => `<span class="mono">${esc(u)}</span>`).join(', ')}</span>` : ''}</p></div>`).join('')}</div></section>` : ''}`;
+  }
   function renderExplain(n) {
     const ex = $('#ex');
     const fc = factCard(n);
@@ -587,6 +598,7 @@ async function renderWork(lid) {
       <div class="ex-lines">${b.startLine === b.endLine ? `line ${b.startLine}` : `lines ${b.startLine}–${b.endLine}`}${b.typeIt === false ? ' · filled in for you' : ''}</div><h3>${esc(b.title)}</h3>
       ${ED && ED.mode !== 'copy' && b.typeIt !== false ? `<div class="spec"><div class="k">Write this</div>${esc(b.spec)}${hid ? `<div style="margin-top:6px"><button class="link" id="peek">Show me line ${n}</button></div>` : ''}</div>` : ''}
       <section><div class="k">What it does</div><p>${esc(b.what)}</p></section>
+      ${cmdExtras(b)}
       <section><div class="k">Why it's here</div><p>${esc(b.why)}</p></section>
       <section><div class="k">${lesson.kind === 'commands' ? 'If you skip it' : 'If you delete it'}</div><p>${esc(b.ifRemoved)}</p></section>
       ${related ? `<section><div class="k">Connected to</div><div class="links">${related}</div></section>` : ''}${fc}`;
@@ -604,10 +616,12 @@ async function renderWork(lid) {
     }
     const pctTyped = Math.round(100 * ED.correctCount() / ED.target.length);
     ck.innerHTML = `${finished || p.progress[lesson.id]?.done ? `<div class="banner">Lesson done.${next ? ` <a class="btn pri sm" href="#/p/${p.meta.id}/l/${next.id}">Next: ${esc(next.title)} →</a>` : ' That was the last one.'} <a class="link" href="#/p/${p.meta.id}/app?file=${encodeURIComponent(lesson.path)}">See where this fits in your app</a></div>` : ''}
-      <div class="ck ${typedDone ? 'done' : ''}"><span class="b">${typedDone ? '✓' : ''}</span><div>Type this part of <span class="mono">${esc(lesson.path.split('/').pop())}</span> <span class="q">— ${pctTyped}%</span></div></div>
-      ${detail ? quiz.map((q, i) => `<div class="ck ${quizState[i] ? 'done' : ''}"><span class="b">${quizState[i] ? '✓' : ''}</span><div><div>${esc(q.question)}</div>
+      <div class="tasktyped ${typedDone ? 'done' : ''}" title="This fills up by itself as you type. You don’t need to click it.">
+        <div>${typedDone ? '✓ You typed every line' : `To finish this lesson, type every line${lesson.kind === 'commands' ? ' (every command)' : ''}${detail && quiz.length ? ' and answer the questions below' : ''}`}<span class="q"> · ${pctTyped}% typed</span></div>
+        <div class="tbar"><i style="width:${pctTyped}%"></i></div></div>
+      ${detail ? quiz.map((q, i) => `<div class="ck ${quizState[i] ? 'done' : ''}"><span class="b qn" title="${quizState[i] ? 'Answered' : 'Pick an answer below'}">${quizState[i] ? '✓' : i + 1}</span><div><div>${esc(q.question)}</div>
         <div class="opts" data-q="${i}">${q.options.map((o, k) => `<button data-k="${k}" class="${quizState[i] && k === q.answer ? 'right' : ''}">${esc(o)}</button>`).join('')}</div><div class="fb" id="fb${i}">${quizState[i] ? esc(q.explain) : ''}</div></div></div>`).join('')
-        : `<div class="ck"><span class="b"></span><div class="q">Checkpoint questions appear after you press “Explain this part”.</div></div>`}
+        : `<div class="ck"><div class="q">Checkpoint questions appear after you press “Explain this part”.</div></div>`}
       <div class="sub" style="margin-top:10px">Optional: <button class="link" id="toOw">explain it in your own words</button> and get a rating out of 10.</div>`;
     const to = $('#toOw'); if (to) to.onclick = () => showBottom('ow');
     renderOw();
