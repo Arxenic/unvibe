@@ -57,6 +57,22 @@ function findPython() {
   return (pyCache = null);
 }
 const findPhp = () => which('php');
+// Fresh Windows PHP downloads have no php.ini, so openssl/pdo_sqlite/mbstring… are off and Laravel can't install.
+// In that case give PHP (via PHPRC) a php.ini in Unvibe's tools folder that turns on the extensions it ships with.
+function phpEnv(php) {
+  try {
+    const ini = execFileSync(php, ['-r', 'echo php_ini_loaded_file() ?: "";'], { encoding: 'utf8', windowsHide: true, timeout: 15000 }).trim();
+    if (ini) return {};
+    const realPhp = fs.realpathSync(php);
+    const extDir = [path.join(path.dirname(realPhp), 'ext'), ...(() => { try { const t = fs.readFileSync(php, 'utf8'); const m = t.match(/[A-Z]:\\[^"\r\n]*php\.exe/i); return m ? [path.join(path.dirname(m[0]), 'ext')] : []; } catch { return []; } })()].find((d) => fs.existsSync(d));
+    if (!extDir) return {};
+    const want = ['openssl', 'curl', 'mbstring', 'fileinfo', 'pdo_sqlite', 'sqlite3', 'pdo_mysql', 'pdo_pgsql', 'zip', 'intl', 'gd', 'exif', 'bcmath', 'sodium'];
+    const have = want.filter((e) => fs.existsSync(path.join(extDir, `php_${e}.dll`)) || fs.existsSync(path.join(extDir, `${e}.so`)));
+    const dir = path.join(HOME, 'tools', 'php'); fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'php.ini'), `; written by Unvibe because this PHP has no php.ini\nextension_dir="${extDir.replace(/\\/g, '/')}"\n${have.map((e) => `extension=${e}`).join('\n')}\nmemory_limit=1G\nupload_max_filesize=64M\npost_max_size=64M\n`);
+    return { PHPRC: dir };
+  } catch { return {}; }
+}
 const composerPhar = () => path.join(HOME, 'tools', 'composer.phar');
 
 // ---------------- detection ----------------
@@ -64,7 +80,7 @@ const UI_FW = [['next', 'Next.js', 'fullstack'], ['nuxt', 'Nuxt', 'fullstack'], 
   ['@react-router/dev', 'React Router', 'fullstack'], ['astro', 'Astro', 'frontend'], ['gatsby', 'Gatsby', 'frontend'], ['@angular/core', 'Angular', 'frontend'],
   ['react-scripts', 'Create React App', 'frontend'], ['vite', 'Vite', 'frontend'], ['expo', 'Expo', 'mobile'], ['react-native', 'React Native', 'mobile']];
 const API_FW = [['@nestjs/core', 'NestJS'], ['express', 'Express'], ['fastify', 'Fastify'], ['hono', 'Hono'], ['koa', 'Koa'], ['@hapi/hapi', 'hapi']];
-const ROLE_NAME = { frontend: 'Website', backend: 'API server', fullstack: 'Website + API', mobile: 'Mobile app' };
+const ROLE_NAME = { frontend: 'Website', backend: 'API server', fullstack: 'Website + API', mobile: 'Mobile app', assets: 'CSS/JS builder' };
 
 function readPkg(dir) { try { return JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')); } catch { return null; } }
 function subdirs(dir) { try { return fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && !/^(node_modules|\.|dist|build|vendor|venv|\.venv|__pycache__)/.test(d.name)).map((d) => d.name); } catch { return []; } }
@@ -90,9 +106,9 @@ export function plan(meta) {
 
   if (isLaravel) {
     const php = findPhp();
-    services.push({ kind: 'php', dir: '', name: 'Laravel', role: rootPkg ? 'backend' : 'fullstack', framework: 'Laravel', run: 'php artisan serve' });
+    services.push({ kind: 'php', dir: '', name: 'Laravel', role: 'fullstack', framework: 'Laravel', run: 'php artisan serve' });
     if (!php) problems.push({ need: 'PHP', text: 'This is a Laravel (PHP) app. Install PHP 8.2 or newer, then press Check again.', link: 'https://www.php.net/downloads' });
-    if (rootPkg?.scripts?.dev) { const s = nodeService(root, ''); if (s) { s.name = 'Front end'; s.role = 'frontend'; s.framework = 'Vite (assets)'; s.script = 'dev'; services.push(s); } }
+    if (rootPkg?.scripts?.dev) { const s = nodeService(root, ''); if (s) { s.name = 'Assets'; s.role = 'assets'; s.framework = 'Vite'; s.script = 'dev'; services.push(s); } }
   } else {
     // Node: root, and folders one or two levels down (client/, server/, apps/web …)
     const rootSvc = rootPkg && nodeService(root, '');
@@ -238,7 +254,7 @@ export function parseEnv(text) {
   for (const line of text.split(/\r?\n/)) {
     const m = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/); if (!m) continue;
     let v = m[2].trim();
-    if (/^["']/.test(v)) v = v.slice(1, v.lastIndexOf(v[0]) > 0 ? v.lastIndexOf(v[0]) : undefined); else v = v.replace(/\s+#.*$/, '');
+    if (/^["']/.test(v)) v = v.slice(1, v.lastIndexOf(v[0]) > 0 ? v.lastIndexOf(v[0]) : undefined); else v = v.replace(/(^|\s+)#.*$/, '').trim();
     out.push([m[1], v]);
   }
   return out;
@@ -259,6 +275,20 @@ export function envValues(meta, svcDir = '') {
   }
   Object.assign(vals, readJSON(path.join(DIRS.projects, meta.id, 'run-env.json'), {}));
   return vals;
+}
+
+// What Unvibe adds to the app's environment. Node and PHP apps read their own .env files, so those
+// aren't passed again (a second copy only causes conflicts); Python apps often don't, so they get them.
+function processEnv(meta, s) {
+  const own = new Set();
+  for (const d of ['', s.dir]) for (const f of ['.env', '.env.local', '.env.development', '.env.development.local']) {
+    const p = path.join(meta.root, d, f); if (fs.existsSync(p)) for (const [k] of parseEnv(fs.readFileSync(p, 'utf8'))) own.add(k);
+  }
+  const out = {};
+  for (const e of envNeeds(meta, [{ dir: s.dir }])) if (e.default != null && !own.has(e.name)) out[e.name] = e.default;
+  if (s.kind === 'python') for (const d of ['', s.dir]) { const p = path.join(meta.root, d, '.env'); if (fs.existsSync(p)) for (const [k, v] of parseEnv(fs.readFileSync(p, 'utf8'))) out[k] = v; }
+  Object.assign(out, readJSON(path.join(DIRS.projects, meta.id, 'run-env.json'), {}));
+  return out;
 }
 
 // ---------------- running ----------------
@@ -327,6 +357,7 @@ export async function start(meta) {
       }
       if (run.status === 'stopping') return;
       run.status = run.services.some((s) => s.status === 'running') ? 'running' : 'error';
+      if (run.status === 'running') watch(run);
       if (run.status === 'error' && !run.error) run.error = 'Nothing started. See the Output tab for what went wrong.';
     } catch (e) { run.status = 'error'; run.error = e.message; log(run, 'unvibe', e.message, 'err'); }
   })();
@@ -337,7 +368,7 @@ const markStep = (st, state, note) => { if (st) { st.state = state; if (note) st
 
 async function startService(meta, run, s) {
   const dir = path.join(meta.root, s.dir);
-  const env = { ...baseEnv(meta), ...envValues(meta, s.dir) };
+  const env = { ...baseEnv(meta), ...processEnv(meta, s) };
   const npm = npmCli();
   const tag = s.name;
   s.status = 'setting up';
@@ -403,6 +434,8 @@ async function startService(meta, run, s) {
     s.child = proc(run, tag, vpy, args, { cwd: dir, env });
   } else if (s.kind === 'php') {
     const php = findPhp(); if (!php) return fail('PHP is not installed.');
+    Object.assign(env, phpEnv(php));
+    if (env.PHPRC) log(run, tag, 'This PHP has no php.ini, so Unvibe turns on the extensions Laravel needs (openssl, pdo_sqlite, mbstring…) for this run.', 'cmd');
     const st = stepFor(run, s, /^Install PHP/);
     if (fs.existsSync(path.join(dir, 'vendor', 'autoload.php'))) markStep(st, 'done', 'already installed');
     else {
@@ -430,12 +463,18 @@ async function startService(meta, run, s) {
       fs.writeFileSync(envFile, t);
       log(run, tag, 'Created .env from .env.example (database: local SQLite file).', 'cmd');
     }
+    // re-read: the app's own .env (just written) must win over example values from .env.example
+    for (const k of Object.keys(processEnv(meta, s))) if (!(k in readJSON(path.join(DIRS.projects, meta.id, 'run-env.json'), {}))) delete env[k]; // .env now exists; let Laravel read it
     if (/^DB_CONNECTION=sqlite/m.test(fs.readFileSync(envFile, 'utf8'))) { const db = path.join(dir, 'database', 'database.sqlite'); if (!fs.existsSync(db)) { fs.mkdirSync(path.dirname(db), { recursive: true }); fs.writeFileSync(db, ''); } }
     if (!/^APP_KEY=\S+/m.test(fs.readFileSync(envFile, 'utf8'))) await runStep(run, tag, php, ['artisan', 'key:generate', '--force'], { cwd: dir, env });
     const mc = await runStep(run, tag, php, ['artisan', 'migrate', '--force'], { cwd: dir, env });
     markStep(st3, mc === 0 ? 'done' : 'error', mc === 0 ? null : 'migrations failed (see Output)');
     const st2 = stepFor(run, s, /^Start/); markStep(st2, 'doing');
-    s.child = proc(run, tag, php, ['artisan', 'serve', '--host=127.0.0.1', '--port=8000'], { cwd: dir, env });
+    // Same as `php artisan serve`, but started directly: artisan serve drops PHPRC when it starts the PHP web server.
+    const router = [path.join(dir, 'vendor', 'laravel', 'framework', 'src', 'Illuminate', 'Foundation', 'resources', 'server.php'), path.join(dir, 'server.php')].find((f) => fs.existsSync(f));
+    s.child = router && fs.existsSync(path.join(dir, 'public'))
+      ? proc(run, tag, php, ['-S', '127.0.0.1:8000', router], { cwd: path.join(dir, 'public'), env })
+      : proc(run, tag, php, ['artisan', 'serve', '--host=127.0.0.1', '--port=8000'], { cwd: dir, env });
   } else if (s.kind === 'static') {
     const st2 = stepFor(run, s, /^Serve/); markStep(st2, 'doing');
     const srv = await staticServer(dir);
@@ -450,7 +489,8 @@ async function startService(meta, run, s) {
     livePids.delete(child.pid); savePids();
     if (s.status !== 'stopped') { s.status = run.status === 'stopping' ? 'stopped' : 'error'; if (s.status === 'error') s.error = `Stopped by itself (exit ${code}). The Output tab shows why.`; }
     log(run, tag, `process ended (exit ${code})`, 'cmd');
-    if (run.services.every((x) => ['stopped', 'error'].includes(x.status))) run.status = run.status === 'stopping' ? 'stopped' : 'error';
+    // only a crash changes the run's status; Stop already set it
+    if (['running', 'starting'].includes(run.status) && run.services.every((x) => ['stopped', 'error'].includes(x.status))) { run.status = 'error'; run.error ||= `${s.roleName} stopped by itself. The Output tab shows why.`; }
   });
   s.status = 'starting';
   // find its address: printed URLs first, then ports its processes listen on
@@ -524,8 +564,25 @@ function staticServer(root) {
   });
 }
 
+// Every 10 s: does each part still answer? (A watcher like `node --watch` can outlive a crashed server.)
+function watch(run) {
+  clearInterval(run.health);
+  const miss = new Map();
+  run.health = setInterval(async () => {
+    if (run.status !== 'running') return clearInterval(run.health);
+    for (const s of run.services) {
+      if (!s.url || !['running', 'not answering'].includes(s.status)) continue;
+      const ok = await responds(s.url);
+      if (ok) { if (s.status === 'not answering') { s.status = 'running'; s.error = null; log(run, s.name, 'Answering again.', 'cmd'); } miss.set(s.key, 0); continue; }
+      miss.set(s.key, (miss.get(s.key) || 0) + 1);
+      if (miss.get(s.key) >= 2 && s.status === 'running') { s.status = 'not answering'; s.error = 'Not answering. It probably crashed: the Output tab shows why. Fix the code (it may restart by itself) or press Restart.'; log(run, s.name, 'Stopped answering.', 'err'); }
+    }
+  }, 10_000);
+}
+
 export function stop(id) {
   const run = stateOf(id);
+  clearInterval(run.health);
   if (run.status === 'stopped') return getRun(id);
   run.status = 'stopping';
   killTree(run.current);

@@ -89,6 +89,39 @@ Your computer
   - 11 lessons were explained in ~5 s across 3 AIs (Groq 3, NVIDIA 6, OpenRouter 2). Groq hit its limit once, then every worker skipped it.
   - Pinning, unticking, one-AI mode and keep-on-this-computer all changed the order as expected.
 
+## 4d. Your app + Live (`server/parts.js`, `server/runner.js`, `server/dbview.js`, `web/live.js`)
+
+- **Parts** (no AI, so they're free and work before analysis). Found by reading the code:
+  - **Screens:** Next.js app/pages, Astro, SvelteKit, Nuxt, React/Vue Router tables (resolving imports to page files), Inertia pages actually rendered by Laravel, Flask `render_template` routes, plain HTML, or a single-page app fallback.
+  - **Endpoints:** Next route handlers + pages/api, Express-style routers (with `app.use('/prefix', router)` resolved), Flask/FastAPI (blueprint/router prefixes), Django urls, Laravel routes (resource routes expanded; controller method resolved), SvelteKit/Astro endpoints, plus Vercel `api/` and Supabase functions, marked "remote".
+  - **Tables:** Prisma, SQL `CREATE TABLE` anywhere, Drizzle, Mongoose, Sequelize, Django, SQLAlchemy, Laravel migrations, and Supabase `.from('x')` usage.
+  - **Links:** screen → endpoint (fetch/axios/form URLs matched against route patterns, through the screen's imports) → table (per-handler chunk; Eloquent models mapped to tables).
+  - **Status:** built / in progress / to do, from the lessons covering the part's file and line.
+- **Runner:**
+  - **Detects the services:** root/nested package.json (client/, server/, apps/*), Python apps (venv in `<home>/runs/<id>`), Laravel (Composer downloaded to `<home>/tools`; a generated php.ini via `PHPRC` when PHP has none; `.env` from `.env.example` with SQLite instead of MySQL), or static HTML served by Unvibe on its own port.
+  - **Setup:** steps are shown before running: npm install (cache in `<home>/cache`), `prisma db push`/`migrate deploy` for SQLite, `manage.py migrate`.
+  - **Finding the address:** URLs printed by the app first, then the ports its process tree listens on (`Get-NetTCPConnection`/`lsof`). IPv6-only servers use `localhost`.
+  - **Stopping:** Stop kills the whole process tree (`taskkill /T`). Leftovers from a force-closed Unvibe are killed on the next start (`runs/pids.json`).
+  - **Preview:** the app shows in an iframe on its own origin, so it can't read Unvibe's token.
+- **Keys:** names come from `.env.example`-style files and code (`process.env.X`, `import.meta.env.X`, `os.getenv`, `env()`).
+  - Example values are used only when they point at local things (`file:`, localhost, …).
+  - Values the learner enters live in `projects/<id>/run-env.json` and are passed only to their app's processes.
+- **Try it:** requests are proxied by Unvibe's server, only to the app's own running origins. Body fields are pre-filled from what the handler reads (`req.body.x`, `const { a } = await request.json()`, `data["x"]`, `$request->input('x')`).
+- **Database (read-only, SELECT … LIMIT only):**
+  - SQLite through built-in `node:sqlite` (readOnly).
+  - Supabase through PostgREST, using the project's URL + anon/service key; it notes when Row Level Security may hide rows.
+  - Postgres/MySQL/MongoDB through a small bridge script run with the project's own `pg`/`postgres`/`mysql2`/`mongodb` driver.
+- **Tested on this PC:**
+  - Fixtures in `test/fixtures`:
+    - Next.js+Prisma+SQLite: 93 s first run; try-it create/update; rows visible.
+    - React+Express+better-sqlite3 in client/ + server/: 39 s; proxy, try-it, rows.
+    - Flask+sqlite3: 18 s.
+    - Vite+Supabase: against a fake PostgREST, including the RLS/service-role case and the app preview loading data with keys from Unvibe.
+  - Real repos:
+    - Portfolio (Vite; port clash 5173 → 5174 handled).
+    - betterbauan (Astro; its Vercel `api/chat` is marked remote).
+  - Not tested: Postgres/MySQL/MongoDB bridges (no server on this PC), Django, FastAPI, Nuxt, SvelteKit, macOS/Linux.
+
 ## 4c. Windows installer and website (`site/`)
 
 - `site/index.html` is the download page (GitHub Pages workflow in `.github/workflows/pages.yml`; it needs a public repo).

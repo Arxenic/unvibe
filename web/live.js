@@ -38,7 +38,8 @@ export async function renderApp(c, query) {
     <div class="appmain">
       <div class="apphead">
         <div><h2>Your app</h2><div class="sub">Every screen, API route and table in ${esc(p.meta.name)}, and how they connect. Parts light up as you finish their lessons.</div></div>
-        <div class="appprog"><div class="big">${parts.progress.built}<small> of ${parts.progress.total} parts built</small></div><div class="bar"><i class="add" style="width:${pct}%"></i></div></div>
+        ${parts.progress.total ? `<div class="appprog"><div class="big">${parts.progress.built}<small> of ${parts.progress.total} parts built</small></div><div class="bar"><i class="add" style="width:${pct}%"></i></div></div>`
+          : `<div class="appprog"><div class="sub">${all.length} parts found. <a class="link" href="#/p/${id}/path">Plan your lessons</a> to track what you’ve built.</div></div>`}
         <a class="btn pri" href="#/p/${id}/live">Run it live</a>
       </div>
       <div class="legend"><span><i class="dot st-built"></i>built</span><span><i class="dot st-started"></i>in progress</span><span><i class="dot st-todo"></i>not built yet</span><span><i class="dot st-none"></i>not in your lessons</span>
@@ -165,7 +166,7 @@ function head() {
   const missing = plan.env.filter((e) => e.required && !e.set).length;
   const pill = { stopped: ['', 'Not running'], starting: ['busy', 'Starting…'], running: ['on', 'Running'], stopping: ['busy', 'Stopping…'], error: ['bad', 'Problem'] }[run.status] || ['', run.status];
   $('#lhead').innerHTML = `<span class="rpill ${pill[0]}"><i></i>${pill[1]}</span>
-    <div class="svcs">${(run.services.length ? run.services : plan.services).map((s) => `<span class="svc ${s.status || ''}" title="${esc(s.error || '')}"><b>${esc(s.roleName || s.role)}</b> <span class="sub">${esc(s.framework)}${s.dir ? ' · ' + esc(s.dir) + '/' : ''}</span>${s.url ? ` <a class="link mono" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url.replace(/^http:\/\//, '').replace(/\/$/, ''))} ↗</a>` : s.status && s.status !== 'waiting' ? ` <span class="sub">${esc(s.status)}</span>` : ''}</span>`).join('')}</div>
+    <div class="svcs">${(run.services.length ? run.services : plan.services).map((s) => `<span class="svc ${s.status || ''}" title="${esc(s.error || '')}"><b>${esc(s.roleName || s.role)}</b> <span class="sub">${esc(s.framework)}${s.dir ? ' · ' + esc(s.dir) + '/' : ''}</span>${s.status === 'not answering' || s.status === 'error' ? ` <span class="err">${esc(s.status === 'error' ? 'failed' : 'not answering')}</span> <a class="link" href="#/p/${L.id}/live/out">see why</a>` : s.url ? ` <a class="link mono" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url.replace(/^http:\/\//, '').replace(/\/$/, ''))} ↗</a>` : s.status && s.status !== 'waiting' ? ` <span class="sub">${esc(s.status)}</span>` : ''}</span>`).join('')}</div>
     ${missing ? `<a class="btn sm warnbtn" href="#/p/${L.id}/live/keys">${missing} key${missing > 1 ? 's' : ''} needed</a>` : ''}
     ${['starting', 'running'].includes(run.status) ? '<button class="btn sm" id="restart">Restart</button><button class="btn sm" id="stop">Stop</button>' : `<button class="btn pri sm" id="run" ${plan.problems.some((x) => !x.soft) || !plan.services.length ? 'disabled' : ''}>Run</button>`}`;
   const go = async (what) => { try { await ctx.api('POST', `/api/projects/${L.id}/run/${what}`); stopLivePolling(); if (what === 'start') { L.sub = L.sub === 'keys' ? 'app' : L.sub; } refresh(true); } catch (e) { ctx.toast(e.message); } };
