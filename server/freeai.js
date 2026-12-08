@@ -271,14 +271,14 @@ async function chat(p, c, { system, prompt, schema, maxOut, test }) {
 }
 
 // Used by analyze.js. Same return shape as the subscription providers.
-export async function call(id, { prompt, system, schema, onModel }) {
+export async function call(id, { prompt, system, schema, onModel, maxOut }) {
   const p = byId(id); const c = connection(id);
   if (!p || !c) return { ok: false, error: 'This AI is not connected. Open “Connect AI” on the start page.' };
   onModel?.(c.model);
-  let r = await chat(p, c, { system, prompt, schema });
+  let r = await chat(p, c, { system, prompt, schema, maxOut });
   let data = r.ok && schema ? parseJSONLoose(r.text) : null;
   if (r.ok && schema && !data) {
-    r = await chat(p, c, { system, prompt: prompt + '\n\nIMPORTANT: your previous answer was not valid JSON. Reply with ONLY the JSON object.', schema });
+    r = await chat(p, c, { system, prompt: prompt + '\n\nIMPORTANT: your previous answer was not valid JSON. Reply with ONLY the JSON object.', schema, maxOut: maxOut ? Math.round(maxOut * 1.5) : undefined });
     data = r.ok ? parseJSONLoose(r.text) : null;
   }
   if (r.usage?.limits) { const keys = loadKeys(); if (keys[id]) { keys[id].usage = r.usage.limits; saveKeys(keys); } }

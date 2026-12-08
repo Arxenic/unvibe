@@ -22,6 +22,7 @@ const DEFAULTS = {
   claudePath: '',              // optional override
   codexPath: '',               // optional override (codex.js or codex.exe)
   claudeModels: { analysis: 'sonnet', lesson: 'sonnet' },
+  budgetMode: 'auto',          // auto = model and thinking follow how complex each part is; fixed = same for all
   codexModel: '',              // empty = the user's Codex default
   weeklyCap: 80,               // refuse to start work that would pass this % of the weekly limit
   level: 'read',               // 'new' | 'read' | 'write'

@@ -64,6 +64,22 @@ export function order(task, status, settings, { chars = 0 } = {}) {
   return list;
 }
 
+// Complex parts go to the strongest AI first; AIs that can't fit the part move to the back.
+// (Used for one-off calls; "Get lessons ready" keeps spreading work across all AIs.)
+const STRONG = ['claude', 'codex', 'gemini', 'nvidia', 'nyo', 'custom', 'huggingface', 'groq', 'openrouter', 'lmstudio', 'ollama'];
+export function byTier(list, tier, chars, settings) {
+  if (!list.length || settings.aiMode === 'one') return list;
+  let out = [...list];
+  if (tier === 'complex' && settings.budgetMode !== 'fixed') out.sort((a, b) => STRONG.indexOf(a) - STRONG.indexOf(b));
+  if (chars) {
+    const fits = (id) => !freeai.byId(id)?.budget || freeai.byId(id).budget >= chars * 1.2;
+    out = [...out.filter(fits), ...out.filter((id) => !fits(id))];
+  }
+  const pin = settings.pin?.lesson;
+  if (pin && out.includes(pin)) out = [pin, ...out.filter((id) => id !== pin)];
+  return out;
+}
+
 export function why(task, id) { return WHY[task]?.[id] || PROFILE[id]?.strengths || ''; }
 
 export function describe(status, settings, chars) {

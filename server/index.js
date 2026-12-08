@@ -94,7 +94,7 @@ route('GET', '/api/state', async (req, q) => {
   return { settings, providers, team: router.describe(providers, settings), projects: listProjects(), home: HOME };
 });
 route('POST', '/api/settings', async (req, q, body) => {
-  const allowed = ['provider', 'claudePath', 'codexPath', 'claudeModels', 'codexModel', 'weeklyCap', 'level', 'aiMode', 'teamOff', 'pin', 'localOnly'];
+  const allowed = ['provider', 'claudePath', 'codexPath', 'claudeModels', 'codexModel', 'weeklyCap', 'level', 'aiMode', 'teamOff', 'pin', 'localOnly', 'budgetMode'];
   const patch = Object.fromEntries(Object.entries(body || {}).filter(([k]) => allowed.includes(k)));
   if (patch.provider && !['claude', 'codex'].includes(patch.provider) && !freeai.isFree(patch.provider)) throw httpErr(400, 'Unknown provider');
   statusCache.t = 0;
@@ -138,18 +138,22 @@ route('GET', '/api/projects/:id/lessons/:lid', async (req, q, body, { id, lid })
   const src = A.lessonSource(id, lid); if (!src) throw httpErr(404, 'No such lesson');
   const detail = A.isCommandLesson(lid) ? A.commandDetail(id, lid) : readJSON(A.lessonFile(id, lid));
   const chars = src.lines.join('\n').length + src.lines.length * 7;
-  const order = await orderFor('lesson').catch(() => []);
+  const cx = A.complexity(src.lesson, src.lines);
+  const order = router.byTier(await orderFor('lesson').catch(() => []), cx.tier, chars, loadSettings());
   const facts = await A.lessonFacts(id, src).catch(() => null);
-  return { ...src, detail, facts, reflections: A.reflections(id, lid), order, estimate: detail ? null : estimateFor(order[0], A.lessonCalls(chars)) };
+  const budget = { ...cx, explain: A.budgetFor(order[0], cx.tier, A.lessonCalls(chars, cx.tier, order[0])), reflect: A.budgetFor(order[0], cx.tier, A.reflectCalls(chars, cx.tier, order[0])) };
+  return { ...src, detail, facts, reflections: A.reflections(id, lid), order, budget, estimate: detail ? null : estimateFor(order[0], A.lessonCalls(chars, cx.tier, order[0])) };
 });
 route('POST', '/api/projects/:id/lessons/:lid/reflect', async (req, q, body, { id, lid }) => {
-  const order = await orderFor('lesson');
+  const src = A.lessonSource(id, lid); if (!src) throw httpErr(404, 'No such lesson');
+  const order = router.byTier(await orderFor('lesson'), A.complexity(src.lesson, src.lines).tier, src.lines.join('\n').length, loadSettings());
   const r = A.startReflect(id, lid, body?.text, { order });
   if (r.error) throw httpErr(409, r.error);
   return { job: r.job };
 });
 route('POST', '/api/projects/:id/lessons/:lid/explain', async (req, q, body, { id, lid }) => {
-  const order = body?.provider ? [body.provider] : await orderFor('lesson');
+  const src = A.lessonSource(id, lid); if (!src) throw httpErr(404, 'No such lesson');
+  const order = body?.provider ? [body.provider] : router.byTier(await orderFor('lesson'), A.complexity(src.lesson, src.lines).tier, src.lines.join('\n').length, loadSettings());
   const r = A.startLesson(id, lid, { order });
   if (r.error) throw httpErr(409, r.error);
   return { job: r.job, estimate: r.estimate };

@@ -122,6 +122,16 @@ function bindTeam() {
   $$('[data-pin]').forEach((sel) => sel.onchange = () => save({ pin: { ...(S.state.settings.pin || {}), [sel.dataset.pin]: sel.value } }));
   const lo = $('#localOnly'); if (lo) lo.onchange = () => save({ localOnly: lo.checked });
 }
+const EFFORT = { low: 'light thinking', medium: 'more thinking', high: 'deep thinking' };
+const MODEL = { haiku: 'Haiku', sonnet: 'Sonnet', opus: 'Opus' };
+// "Complex part · Claude Sonnet, more thinking · ≈ 0.4% of your week"
+function budgetLine(B, which) {
+  if (!B || !B[which]) return '';
+  const x = B[which], e = x.estimate || {};
+  const who = `${esc(NAME[x.provider])}${x.model ? ' ' + esc(MODEL[x.model] || x.model) : ''}`;
+  const cost = e.free ? (e.daily ? `≈ ${pct(e.daily.jobPct)} of today’s free requests` : 'free') : `≈ ${e.weekly}% of your weekly ${esc(NAME[x.provider])} limit`;
+  return `<div class="tierline"><span class="tier t-${B.tier}" title="${esc(B.reasons.join(', '))}">${B.tier[0].toUpperCase() + B.tier.slice(1)} part</span> ${who}, ${EFFORT[x.effort] || 'light thinking'} · ${cost}</div>`;
+}
 function routeLine(order) {
   if (!order?.length) return '';
   return `${esc(NAME[order[0]])} will do this${order.length > 1 ? `; if it can’t, ${order.slice(1, 4).map((x) => esc(NAME[x])).join(', then ')}` : ''}.`;
@@ -192,6 +202,9 @@ function renderHome() {
       <div class="field"><label class="k">Where you're starting</label>
         <div class="seg" id="level">${[['new', 'Never written code'], ['read', 'I can read some code'], ['write', 'I write code']].map(([v, t]) => `<button data-v="${v}" class="${set.level === v ? 'on' : ''}">${t}</button>`).join('')}</div>
         <div class="sub" style="margin-top:6px">Changes how much the explanations assume.</div></div>
+      <div class="field"><label class="k">How much AI each part gets</label>
+        <div class="seg" id="bmode">${[['auto', 'Match how complex it is'], ['fixed', 'Same for every part']].map(([v, t]) => `<button data-v="${v}" class="${(set.budgetMode || 'auto') === v ? 'on' : ''}">${t}</button>`).join('')}</div>
+        <div class="sub" style="margin-top:6px">${(set.budgetMode || 'auto') === 'auto' ? 'Simple parts (config, short components) get a light model and little thinking. Complex parts (login, payments, lots of if/else or async code) get your strongest AI and more thinking. Saves your limits.' : 'Every part uses the same model and light thinking.'}</div></div>
       <div class="field"><label class="k" for="cap">Safety stop (subscriptions)</label>
         <div class="inline"><span class="muted">Don't start AI work that would push my weekly limit past</span><input class="numin" id="cap" type="number" min="5" max="100" value="${set.weeklyCap}"><span class="muted">%</span></div></div>
       <div class="sub">Unvibe runs on this computer while you use it. <button class="link" id="quit">Stop Unvibe</button></div>
@@ -236,6 +249,7 @@ function renderHome() {
     await api('POST', '/api/quit').catch(() => {});
     view.innerHTML = '<div class="empty"><h2 style="font-size:18px;margin:0 0 6px">Unvibe stopped.</h2><p class="muted">You can close this tab. Open it again from the Unvibe icon on your desktop.</p></div>';
   };
+  $$('#bmode button').forEach((b) => b.onclick = async () => { S.state.settings = await api('POST', '/api/settings', { budgetMode: b.dataset.v }); render(); });
   $('#cap').onchange = async (e) => { const v = Math.max(5, Math.min(100, +e.target.value || 80)); S.state.settings = await api('POST', '/api/settings', { weeklyCap: v }); };
 }
 
@@ -559,6 +573,7 @@ async function renderWork(lid) {
       ex.innerHTML = `<div class="explain-cta"><div class="k">Explanations</div><div class="big">${e.free ? `Free <span class="sub" style="font-weight:400">· ${esc(NAME[e.provider])}${e.daily ? ` · ≈ ${pct(e.daily.jobPct)} of today` : ''}</span>` : `≈ ${e.weekly}% of your weekly ${NAME[e.provider]} limit`}</div>
         <p class="muted" style="margin:6px 0 12px;font-size:12.8px">${e.free ? esc(NAME[e.provider]) : NAME[e.provider]} reads this part and explains every block: what it does, why it's here, what breaks without it. It also unlocks Fill gaps, Recall and the checkpoint questions.</p>
         <div class="sub" style="margin:-4px 0 10px">${routeLine(L.order)}</div>
+        ${budgetLine(L.budget, 'explain')}
         <button class="btn pri" id="explain">Explain this part</button><div class="err" id="exErr" style="margin-top:8px"></div></div>
         <p class="sub" style="margin-top:14px">You can start typing in Copy mode right away.</p>`;
       $('#explain').onclick = () => explain(false);
@@ -630,10 +645,12 @@ async function renderWork(lid) {
             ${last.missing.length ? `<div class="owl miss"><div class="k">Missing</div>${last.missing.map((m) => `<div><b>${esc(m.point)}</b> <span class="sub">${esc(m.why)}</span></div>`).join('')}</div>` : ''}
             ${last.wrong.length ? `<div class="owl bad"><div class="k">Not quite</div>${last.wrong.map((w) => `<div>“${esc(w.said)}” → ${esc(w.actually)}</div>`).join('')}</div>` : ''}
             ${last.nextTry ? `<div class="sub" style="margin-top:6px">Tip: ${esc(last.nextTry)}</div>` : ''}
+            <div class="sub" style="margin-top:4px;font-size:11.5px">Checked by ${esc(NAME[last.provider] || last.provider)}${last.model ? ' · ' + esc(MODEL[last.model] || last.model) : ''}${last.tier ? ` · ${last.tier} part, ${EFFORT[last.effort] || ''}` : ''}</div>
             <div class="inline" style="margin-top:8px"><button class="btn sm" id="owRetry">Try again</button>${next ? `<a class="link" href="#/p/${p.meta.id}/l/${next.id}">Next lesson →</a>` : ''}</div>
           </div></div>`
       : `<textarea class="tin owin" id="owIn" rows="3" placeholder="What does this part do, and why does your app need it? Write it like you’d explain it to a friend.">${esc(ow.draft)}</textarea>
         <div class="inline" style="margin-top:6px"><button class="btn sm" id="owGo" ${ow.busy ? 'disabled' : ''}>${ow.busy ? 'Checking…' : 'Check my understanding'}</button><span class="sub">The AI rates it out of 10 and tells you what’s missing. You can skip this and move on.</span></div>
+        ${budgetLine(L.budget, 'reflect')}
         ${ow.err ? `<div class="err" style="margin-top:6px">${esc(ow.err)}</div>` : ''}`}
     </div>`;
   }

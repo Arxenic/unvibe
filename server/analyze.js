@@ -10,6 +10,8 @@ import { isExhausted } from './router.js';
 import fs from 'node:fs';
 import * as freeai from './freeai.js';
 import { projectCommands, generators, lineFacts, describe } from './setup.js';
+import { complexity, plan as tierPlan, TIERS, EFFORT_OUT } from './budget.js';
+export { complexity };
 
 const LAYERS = ['setup', 'database', 'data', 'auth', 'server', 'logic', 'ui', 'styles', 'tests', 'deploy'];
 const str = { type: 'string' };
@@ -136,9 +138,21 @@ export function analysisPlan(id, scope, provider) {
   return { digest, trimmed: /more files omitted/.test(digest) || (!!budget && digest.length >= budget * 0.9), calls: [{ inChars: digest.length + ANALYSIS_SYSTEM.length + 4000, outTokens: Math.min(14000, 3000 + files * 90), model: loadSettings().claudeModels.analysis }] };
 }
 
-export function lessonCalls(chars) {
-  const s = loadSettings();
-  return [{ inChars: chars + LESSON_SYSTEM.length + 3000, outTokens: Math.min(9000, 1200 + chars / 5), model: s.claudeModels.lesson }];
+// Estimated calls for explaining a part / rating an explanation, sized by the part's complexity tier.
+export function lessonCalls(chars, tier = 'medium', provider = 'claude') {
+  const pl = tierPlan(tier, provider, loadSettings());
+  const out = Math.min(9000, 1200 + chars / 5) * TIERS[tier].explainFactor * (EFFORT_OUT[pl.effort] || 1);
+  return [{ inChars: chars + LESSON_SYSTEM.length + 3000, outTokens: Math.round(out), model: pl.model || 'sonnet' }];
+}
+export function reflectCalls(chars, tier = 'medium', provider = 'claude') {
+  const pl = tierPlan(tier, provider, loadSettings());
+  return [{ inChars: chars * 1.6 + REFLECT_SYSTEM.length + 2500, outTokens: Math.round(700 * (EFFORT_OUT[pl.effort] || 1)), model: pl.model || 'sonnet' }];
+}
+// What one call will use: provider, model, thinking effort and the estimate, for the UI.
+export function budgetFor(provider, tier, calls) {
+  if (!provider) return null;
+  const pl = tierPlan(tier, provider, loadSettings());
+  return { provider, model: pl.model || (isFreeProvider(provider) ? freeai.connection?.(provider)?.model : null) || null, effort: pl.effort, estimate: isFreeProvider(provider) ? freeai.freeEstimate(provider, calls.length) : usage.estimate(provider, calls) };
 }
 
 function guardCap(provider, est, settings) {
@@ -324,13 +338,15 @@ async function explainLesson(id, lessonId, order, settings, { onNote, skip } = {
   const src = lessonSource(id, lessonId);
   if (!src) throw new Error('Lesson not found');
   const prompt = lessonPrompt(id, src, await lessonFacts(id, src).catch(() => null));
+  const { tier } = complexity(src.lesson, src.lines);
   const tried = [];
   for (const provider of order) {
     if (skip?.has(provider)) continue;
-    if (!isFreeProvider(provider) && guardCap(provider, usage.estimate(provider, lessonCalls(prompt.length)), settings)) { tried.push(`${WHO[provider]}: over your cap`); continue; }
+    if (!isFreeProvider(provider) && guardCap(provider, usage.estimate(provider, lessonCalls(prompt.length, tier, provider)), settings)) { tried.push(`${WHO[provider]}: over your cap`); continue; }
     onNote?.(`${WHO[provider]}…`);
-    const model = modelFor(provider, settings, 'lesson');
-    const r = await callAI(provider, settings, { system: LESSON_SYSTEM + '\n' + (LEVEL_TEXT[settings.level] || ''), prompt, schema: LESSON_SCHEMA, model, effort: 'low', onModel: (m) => onNote?.(`${WHO[provider]} · ${m}`) });
+    const pl = tierPlan(tier, provider, settings);
+    const model = pl.model;
+    const r = await callAI(provider, settings, { system: LESSON_SYSTEM + '\n' + (LEVEL_TEXT[settings.level] || ''), prompt, schema: LESSON_SCHEMA, model, effort: pl.effort, onModel: (m) => onNote?.(`${WHO[provider]} · ${m}`) });
     usage.record({ provider, model, task: 'lesson', projectId: id, usage: r.usage });
     if (r.usage?.limits && !isFreeProvider(provider)) usage.setSnapshot(provider, r.usage.limits);
     if (!r.ok || !r.data) {
@@ -359,7 +375,7 @@ export function startLesson(id, lessonId, { order = [] } = {}) {
   if (!order.length) return { error: 'No AI is connected yet.' };
   const src = lessonSource(id, lessonId);
   if (!src) return { error: 'Lesson not found' };
-  const est = estimateOne(order[0], lessonCalls(lessonPrompt(id, src).length));
+  const est = estimateOne(order[0], lessonCalls(lessonPrompt(id, src).length, complexity(src.lesson, src.lines).tier, order[0]));
   const job = newJob('lesson', id, [`Explaining ${src.lesson.path.split('/').pop()}`, 'Checking the explanation against the code']);
   (async () => {
     try {
@@ -451,20 +467,23 @@ export function startReflect(id, lessonId, text, { order = [] } = {}) {
   const prompt = `App: ${loadAnalysis(id)?.summary || ''}\nLesson: ${src.lesson.title}\n${src.lesson.kind === 'commands' ? 'Terminal commands' : 'File: ' + src.lesson.path}\n\n${numbered}\n\n${notes}\n\n` +
     (prev.length ? `Their previous attempt (score ${prev[prev.length - 1].score}/10):\n"""${prev[prev.length - 1].text}"""\n\n` : '') +
     `The learner's explanation in their own words:\n"""${text}"""`;
+  const cx = complexity(src.lesson, src.lines);
   const job = newJob('reflect', id, ['Reading your explanation']);
   (async () => {
     step(job, 0);
     const tried = [];
     for (const provider of order) {
-      if (!isFreeProvider(provider) && guardCap(provider, usage.estimate(provider, [{ inChars: prompt.length + 3000, outTokens: 900, model: settings.claudeModels.lesson }]), settings)) { tried.push(`${WHO[provider]}: over your cap`); continue; }
-      job.steps[0].note = `${WHO[provider]}…`;
-      const model = modelFor(provider, settings, 'lesson');
-      const r = await callAI(provider, settings, { system: REFLECT_SYSTEM + '\n' + (LEVEL_TEXT[settings.level] || ''), prompt, schema: REFLECT_SCHEMA, model, effort: 'low' });
+      if (!isFreeProvider(provider) && guardCap(provider, usage.estimate(provider, [{ inChars: prompt.length + REFLECT_SYSTEM.length, outTokens: reflectCalls(0, cx.tier, provider)[0].outTokens, model: tierPlan(cx.tier, provider, settings).model || 'sonnet' }]), settings)) { tried.push(`${WHO[provider]}: over your cap`); continue; }
+      const pl = tierPlan(cx.tier, provider, settings);
+      job.steps[0].note = `${WHO[provider]}${pl.model ? ' · ' + pl.model : ''}…`;
+      const model = pl.model;
+      const t0 = Date.now();
+      const r = await callAI(provider, settings, { system: REFLECT_SYSTEM + '\n' + (LEVEL_TEXT[settings.level] || ''), prompt, schema: REFLECT_SCHEMA, model, effort: pl.effort, maxOut: pl.maxOut });
       usage.record({ provider, model, task: 'reflect', projectId: id, usage: r.usage });
       if (r.usage?.limits && !isFreeProvider(provider)) usage.setSnapshot(provider, r.usage.limits);
       if (!r.ok || !r.data || typeof r.data.score !== 'number') { tried.push(`${WHO[provider]}: ${short(r.error || 'unusable answer')}`); continue; }
       const d = r.data;
-      const attempt = { at: new Date().toISOString(), text, score: Math.max(0, Math.min(10, Math.round(d.score))), verdict: d.verdict, good: (d.good || []).slice(0, 5), missing: (d.missing || []).slice(0, 4), wrong: (d.wrong || []).slice(0, 4), nextTry: d.nextTry, provider };
+      const attempt = { at: new Date().toISOString(), text, score: Math.max(0, Math.min(10, Math.round(d.score))), verdict: d.verdict, good: (d.good || []).slice(0, 5), missing: (d.missing || []).slice(0, 4), wrong: (d.wrong || []).slice(0, 4), nextTry: d.nextTry, provider, model: r.usage?.model || model || null, tier: cx.tier, effort: pl.effort, ms: Date.now() - t0, tokens: r.usage?.tokens || null };
       const all = readJSON(reflectFile(id), {}); (all[lessonId] ||= []).push(attempt); writeJSON(reflectFile(id), all);
       job.result = { attempt, attempts: all[lessonId].length, best: Math.max(...all[lessonId].map((a) => a.score)) };
       step(job, 0, 'done', `by ${WHO[provider]}`); job.status = 'done';

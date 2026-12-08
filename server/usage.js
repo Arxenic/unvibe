@@ -77,8 +77,10 @@ export function estimate(provider, calls) {
   const units = predictUnits(provider, calls);
   const r = rate(provider);
   const snap = snapshot(provider);
-  const weekly = Math.max(0.1, Math.round(units * r.weekly * 10) / 10);
-  const fiveHour = Math.max(0.1, Math.round(units * r.fiveHour * 10) / 10);
+  // small one-off calls: two decimals so a light check and a deep one don't both read "0.1%"
+  const fine = (x) => (x < 0.1 ? Math.max(0.01, Math.round(x * 100) / 100) : Math.round(x * 10) / 10);
+  const weekly = fine(units * r.weekly);
+  const fiveHour = fine(units * r.fiveHour);
   return {
     provider, weekly, fiveHour, calibrated: r.calibrated,
     now: snap ? { weekly: snap.weekly, fiveHour: snap.fiveHour, at: snap.at, weeklyResets: snap.weeklyResets, fiveHourResets: snap.fiveHourResets } : null,
