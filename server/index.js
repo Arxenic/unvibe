@@ -51,11 +51,12 @@ function projectPayload(id) {
   const an = A.loadAnalysis(id);
   const progress = readJSON(path.join(A.projectDir(id), 'progress.json'), {});
   const explained = {};
-  if (an) for (const l of an.lessons) explained[l.id] = fs.existsSync(A.lessonFile(id, l.id));
+  if (an) for (const l of an.lessons) explained[l.id] = l.kind === 'commands' || fs.existsSync(A.lessonFile(id, l.id));
   return {
     meta: { id: meta.id, name: meta.name, source: meta.source, kind: meta.kind, scannedAt: meta.scannedAt },
     inventory: { totals: inv.totals, languages: inv.languages, committedEnv: inv.committedEnv, files: inv.files.map((f) => ({ path: f.path, lang: f.lang, lines: f.lines })) },
     analysis: an, progress, explained,
+    ownWords: Object.fromEntries(Object.entries(A.reflections(id)).map(([k, v]) => [k, Math.max(...v.map((x) => x.score))])),
   };
 }
 
@@ -135,10 +136,17 @@ route('POST', '/api/projects/:id/analyze', async (req, q, body, { id }) => {
 });
 route('GET', '/api/projects/:id/lessons/:lid', async (req, q, body, { id, lid }) => {
   const src = A.lessonSource(id, lid); if (!src) throw httpErr(404, 'No such lesson');
-  const detail = readJSON(A.lessonFile(id, lid));
+  const detail = A.isCommandLesson(lid) ? A.commandDetail(id, lid) : readJSON(A.lessonFile(id, lid));
   const chars = src.lines.join('\n').length + src.lines.length * 7;
   const order = await orderFor('lesson').catch(() => []);
-  return { ...src, detail, order, estimate: detail ? null : estimateFor(order[0], A.lessonCalls(chars)) };
+  const facts = await A.lessonFacts(id, src).catch(() => null);
+  return { ...src, detail, facts, reflections: A.reflections(id, lid), order, estimate: detail ? null : estimateFor(order[0], A.lessonCalls(chars)) };
+});
+route('POST', '/api/projects/:id/lessons/:lid/reflect', async (req, q, body, { id, lid }) => {
+  const order = await orderFor('lesson');
+  const r = A.startReflect(id, lid, body?.text, { order });
+  if (r.error) throw httpErr(409, r.error);
+  return { job: r.job };
 });
 route('POST', '/api/projects/:id/lessons/:lid/explain', async (req, q, body, { id, lid }) => {
   const order = body?.provider ? [body.provider] : await orderFor('lesson');
@@ -150,7 +158,7 @@ route('POST', '/api/projects/:id/prepare', async (req, q, body, { id }) => {
   const an = A.loadAnalysis(id); if (!an) throw httpErr(404, 'Analyze the repo first');
   const progress = readJSON(path.join(A.projectDir(id), 'progress.json'), {});
   let ids = Array.isArray(body?.lessonIds) ? body.lessonIds : an.lessons.filter((l) => !progress[l.id]?.done).map((l) => l.id);
-  ids = ids.filter((lid) => !fs.existsSync(A.lessonFile(id, lid)));
+  ids = ids.filter((lid) => !A.isCommandLesson(lid) && !fs.existsSync(A.lessonFile(id, lid)));
   if (body?.count) ids = ids.slice(0, Math.max(1, Math.min(200, +body.count)));
   const order = await orderFor('lesson');
   const r = A.startBatch(id, ids, { order });

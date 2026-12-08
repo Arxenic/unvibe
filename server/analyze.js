@@ -9,6 +9,7 @@ import { newJob, step, fail } from './jobs.js';
 import { isExhausted } from './router.js';
 import fs from 'node:fs';
 import * as freeai from './freeai.js';
+import { projectCommands, generators, lineFacts, describe } from './setup.js';
 
 const LAYERS = ['setup', 'database', 'data', 'auth', 'server', 'logic', 'ui', 'styles', 'tests', 'deploy'];
 const str = { type: 'string' };
@@ -56,7 +57,8 @@ You receive one file (or part of one) with line numbers, plus context about the 
 Rules:
 - blocks: split the code into consecutive meaningful blocks covering every non-blank line, in order, using the given line numbers. Usually 1-8 lines per block; imports can be grouped.
   title: short name of what the block does. what: what it does (1-2 sentences). why: why it's here in THIS app (refer to other files when useful). ifRemoved: what concretely breaks if deleted. spec: an instruction a learner could write the block from without seeing it (plain English, mention exact names they must use). related: file paths from the app that this block connects to (may be empty).
-  typeIt: false only for blocks with nothing to learn from typing: long data literals, long comments or license headers, generated content, big static markup or copy. Those are filled in for the learner automatically. Everything with logic is true.
+  typeIt: true for everything a person wrote, including config files and package lists (the learner learns by typing them). false only for machine-generated content (lock files, build output, base64, long generated data dumps). Those are filled in automatically.
+- Package lists (package.json, composer.json, requirements.txt): one block per package line (two or three only if they are clearly one thing, like react + react-dom). Use the "Package facts" given: say whether it is front end, back end or a developer tool, what the package is in one plain sentence, and where this app uses it (file names). In why, name the command that added it (for example "Added with npm install x" or "Added by npx shadcn add checkbox"), so the learner knows nobody types these lines by hand in real life. Explain other keys (scripts, name, type, autoload…) in plain words.
 - gapLines: the 15-30% most important lines to hide in "fill the gaps" mode (logic, conditions, data calls), never blank lines or closing brackets.
 - quiz: exactly 2 multiple-choice questions about why this code works the way it does in this app (not trivia). 3 options each, answer = index of the correct option, explain = one sentence.
 - Never invent code that isn't shown. Be accurate about the language and framework.`;
@@ -67,7 +69,48 @@ export { getJob } from './jobs.js';
 export const projectDir = (id) => path.join(DIRS.projects, id);
 export const loadMeta = (id) => readJSON(path.join(projectDir(id), 'meta.json'));
 export const loadInventory = (id) => readJSON(path.join(projectDir(id), 'inventory.json'));
-export const loadAnalysis = (id) => readJSON(path.join(projectDir(id), 'analysis.json'));
+const rawAnalysis = (id) => readJSON(path.join(projectDir(id), 'analysis.json'));
+// The saved plan, plus "command lessons" (C1, C2…) worked out from the repo: how it was created,
+// which packages were added, which files were generated, how to run it. They come first.
+const cmdCache = new Map();
+function commandInfo(id) {
+  const meta = loadMeta(id); if (!meta) return { lessons: [], gens: [] };
+  const an = rawAnalysis(id);
+  const key = meta.scannedAt + '|' + (an?.createdAt || '');
+  const c = cmdCache.get(id);
+  if (c && c.key === key) return c;
+  let lessons = [], gens = [];
+  try {
+    const inv = loadInventory(id);
+    gens = generators(meta, inv);
+    const lessonFiles = new Set((an?.lessons || []).map((l) => l.path));
+    const attached = new Set(gens.flatMap((g) => g.writes).filter((w) => lessonFiles.has(w)));
+    lessons = projectCommands(meta, inv, attached);
+  } catch {}
+  const out = { key, lessons, gens };
+  cmdCache.set(id, out);
+  return out;
+}
+export const commandLessons = (id) => commandInfo(id).lessons;
+// "Start with this command": the generator that created a lesson's file (only on its first part)
+function generatorOf(id, lesson) { return lesson.startLine <= 1 ? commandInfo(id).gens.find((g) => g.writes.includes(lesson.path)) || null : null; }
+export function loadAnalysis(id) {
+  const an = rawAnalysis(id); if (!an) return an;
+  const cl = commandLessons(id); if (!cl.length) return an;
+  const lessons = cl.map((l, i) => ({ id: 'C' + (i + 1), chapter: 0, kind: 'commands', title: l.title, path: 'Terminal', startLine: 1, endLine: l.commands.length, goal: 'Type the commands a developer ran to set this project up, and see what each one does.', concepts: l.concepts || ['terminal'] }));
+  return { ...an,
+    chapters: [{ title: 'Commands: how this project was set up', lessons: lessons.map((l) => l.id) }, ...an.chapters],
+    lessons: [...lessons, ...an.lessons.map((l) => { const g = generatorOf(id, l); return { ...l, chapter: l.chapter + 1, ...(g ? { command: { cmd: g.cmd, title: g.title, what: g.what, why: g.why } } : {}) }; })] };
+}
+export const isCommandLesson = (lid) => /^C\d+$/.test(lid);
+export function commandDetail(id, lid) {
+  const l = commandLessons(id)[+lid.slice(1) - 1]; if (!l) return null;
+  const blocks = l.commands.map((c, i) => ({ startLine: i + 1, endLine: i + 1, title: c.title, what: c.what, why: c.why,
+    ifRemoved: c.writes?.length ? `It writes or changes ${c.writes.join(', ')}. Skip it and those won’t exist (or won’t have these packages), so later steps fail.` : 'Later commands depend on it, so they would fail or run in the wrong place.',
+    spec: `${c.title}. ${c.what}`, typeIt: true, related: (c.writes || []).filter((w) => !w.endsWith('/')) }));
+  return { overview: 'These are the commands a developer types to create this project. Each one writes files for you: that’s why nobody types package.json, composer.json or the empty migration and controller files from scratch.',
+    blocks, gapLines: blocks.filter((_, i) => i % 3 === 1).map((b) => b.startLine), quiz: [], kind: 'commands', provider: 'unvibe', model: 'from your repo' };
+}
 
 export const WHO = new Proxy({ claude: 'Claude', codex: 'ChatGPT' }, { get: (t, k) => t[k] || freeai.byId(k)?.name });
 const isFreeProvider = (p) => freeai.isFree(p);
@@ -245,6 +288,7 @@ export function lessonSource(id, lessonId) {
   const meta = loadMeta(id), an = loadAnalysis(id);
   const lesson = an?.lessons.find((l) => l.id === lessonId);
   if (!lesson) return null;
+  if (lesson.kind === 'commands') { const lines = commandLessons(id)[+lessonId.slice(1) - 1].commands.map((c) => c.cmd); return { lesson, lines, totalLines: lines.length }; }
   const all = readLines(meta, lesson.path);
   const lines = all.slice(lesson.startLine - 1, lesson.endLine).map((l) => l.replace(/\t/g, '    ').replace(/\s+$/, ''));
   while (lines.length && lines[lines.length - 1] === '') lines.pop();
@@ -253,20 +297,33 @@ export function lessonSource(id, lessonId) {
 
 export const lessonFile = (id, lid) => path.join(projectDir(id), 'lessons', lid + '.json');
 
-function lessonPrompt(id, src) {
+// Verified facts about the package lines in this lesson (npm/Packagist/PyPI description, side, where used).
+export async function lessonFacts(id, src) {
+  if (src.lesson.kind === 'commands') return null;
+  const f = lineFacts(loadMeta(id), loadInventory(id), src.lesson.path, src.lines, src.lesson.startLine);
+  if (!f) return null;
+  await describe(Object.fromEntries(Object.values(f).map((x) => [x.manifest + ':' + x.name, x])));
+  return f;
+}
+function factsText(facts) {
+  if (!facts) return '';
+  return '\nPackage facts (from the manifests, the code and the package registries; trust these):\n' + Object.entries(facts).map(([ln, f]) =>
+    `line ${ln}: ${f.name} | ${f.side}${f.dev ? ' (dev only)' : ''} | ${f.description || 'no registry description'} | used in: ${f.usedIn.join(', ') || 'not imported directly'} | added with: ${f.addedBy || 'n/a'}${f.note ? ' | ' + f.note : ''}`).join('\n') + '\n';
+}
+function lessonPrompt(id, src, facts) {
   const an = loadAnalysis(id);
   const flows = an.flows.filter((f) => f.steps.some((s) => s.path === src.lesson.path)).map((f) => `${f.name}: ` + f.steps.map((s) => s.path).join(' -> ')).join('\n');
   const numbered = src.lines.map((l, i) => `${String(src.lesson.startLine + i).padStart(4)} | ${l}`).join('\n');
   return `App: ${an.summary}\nStack: ${JSON.stringify(an.stack)}\nFlows through this file:\n${flows || '(none)'}\n` +
     `Other files in the app: ${Object.values(an.layers).flat().map((f) => f.path).slice(0, 80).join(', ')}\n\n` +
-    `Lesson: ${src.lesson.title}. Goal: ${src.lesson.goal}\nFile: ${src.lesson.path} (lines ${src.lesson.startLine}-${src.lesson.startLine + src.lines.length - 1} of ${src.totalLines})\n\n${numbered}`;
+    `Lesson: ${src.lesson.title}. Goal: ${src.lesson.goal}\nFile: ${src.lesson.path} (lines ${src.lesson.startLine}-${src.lesson.startLine + src.lines.length - 1} of ${src.totalLines})\n${factsText(facts)}\n${numbered}`;
 }
 
 // Explains one lesson, trying `order` in turn. Returns { provider, blocks } or throws with what was tried.
 async function explainLesson(id, lessonId, order, settings, { onNote, skip } = {}) {
   const src = lessonSource(id, lessonId);
   if (!src) throw new Error('Lesson not found');
-  const prompt = lessonPrompt(id, src);
+  const prompt = lessonPrompt(id, src, await lessonFacts(id, src).catch(() => null));
   const tried = [];
   for (const provider of order) {
     if (skip?.has(provider)) continue;
@@ -298,6 +355,7 @@ async function explainLesson(id, lessonId, order, settings, { onNote, skip } = {
 
 export function startLesson(id, lessonId, { order = [] } = {}) {
   const settings = loadSettings();
+  if (isCommandLesson(lessonId)) return { error: 'Command lessons are already explained.' };
   if (!order.length) return { error: 'No AI is connected yet.' };
   const src = lessonSource(id, lessonId);
   if (!src) return { error: 'Lesson not found' };
@@ -318,11 +376,11 @@ export function startLesson(id, lessonId, { order = [] } = {}) {
 // Gets several lessons ready at once: one worker per AI, so free limits add up.
 export function startBatch(id, lessonIds, { order = [], maxParallel = 4 } = {}) {
   const settings = loadSettings();
-  const todo = lessonIds.filter((lid) => !fs.existsSync(lessonFile(id, lid)));
+  const todo = lessonIds.filter((lid) => !isCommandLesson(lid) && !fs.existsSync(lessonFile(id, lid)));
   if (!order.length) return { error: 'No AI is connected yet.' };
   if (!todo.length) return { error: 'Those lessons are already explained.' };
   const an = loadAnalysis(id);
-  const title = (lid) => { const l = an.lessons.find((x) => x.id === lid); return `${lid.slice(1)}. ${l?.title || lid}`; };
+  const title = (lid) => { const l = an.lessons.find((x) => x.id === lid); return `${lid}. ${l?.title || lid}`; };
   const job = newJob('batch', id, todo.map(title));
   job.workers = order.slice(0, Math.min(maxParallel, order.length, todo.length));
   const queue = todo.map((lid, i) => ({ lid, i }));
@@ -351,6 +409,68 @@ export function startBatch(id, lessonIds, { order = [], maxParallel = 4 } = {}) 
     job.summary = { byAI: Object.entries(counts).map(([p, n]) => ({ id: p, name: WHO[p], n })), failed, ranOut: [...out].map((p) => WHO[p]) };
     job.status = failed === job.steps.length ? 'error' : 'done';
     if (job.status === 'error') job.error = 'None of the lessons could be explained. ' + (job.summary.ranOut.length ? `Out for now: ${job.summary.ranOut.join(', ')}.` : '');
+  })();
+  return { job };
+}
+
+
+// --------------- "In your own words" (writing-to-learn) ---------------
+// Optional: the learner explains the part in their own words; the AI rates it against the real code,
+// says what's right, what's missing and why it matters, and what's wrong. They can retry or move on.
+export const REFLECT_SCHEMA = obj({
+  score: int, verdict: str,
+  good: arr(str),
+  missing: arr(obj({ point: str, why: str })),
+  wrong: arr(obj({ said: str, actually: str })),
+  nextTry: str,
+});
+const REFLECT_SYSTEM = `You are Unvibe, a kind but honest senior developer. The learner just typed a part of their own app and then explained it in their own words.
+Judge their explanation against the actual code (and the reference notes, if given). Reward understanding, not wording or grammar: short, plain explanations that capture the idea score well. English may not be their first language.
+- score: 0-10. 9-10 = explains what it does AND why it's in this app AND how it connects to other parts. 6-8 = main idea right, misses an important piece. 3-5 = partly right or vague. 0-2 = wrong or off-topic.
+- verdict: one encouraging sentence that names the score's main reason.
+- good: what they got right (quote their idea briefly). Can be empty.
+- missing: the most important ideas they left out (max 4). why = why that idea matters in THIS app, in plain words.
+- wrong: misunderstandings, if any: said = their claim, actually = the correct idea, referring to the code.
+- nextTry: one concrete hint for a better explanation, without giving the full answer.
+If this is a retry, judge the new text on its own, and mention in verdict if it improved.
+Never invent behaviour that isn't in the code.`;
+export const reflectFile = (id) => path.join(projectDir(id), 'reflections.json');
+export function reflections(id, lid) { const all = readJSON(reflectFile(id), {}); return lid ? all[lid] || [] : all; }
+
+export function startReflect(id, lessonId, text, { order = [] } = {}) {
+  const settings = loadSettings();
+  text = String(text || '').trim();
+  if (text.length < 15) return { error: 'Write at least a sentence about what this part does.' };
+  if (text.length > 4000) return { error: 'That’s long. A few sentences is enough.' };
+  if (!order.length) return { error: 'Connect an AI to get feedback on your explanation.' };
+  const src = lessonSource(id, lessonId); if (!src) return { error: 'Lesson not found' };
+  const detail = isCommandLesson(lessonId) ? commandDetail(id, lessonId) : readJSON(lessonFile(id, lessonId));
+  const prev = reflections(id, lessonId);
+  const numbered = src.lines.map((l, i) => `${String(src.lesson.startLine + i).padStart(4)} | ${l}`).join('\n');
+  const notes = detail ? `Reference notes (Unvibe's explanation of this part):\n${detail.overview}\n` + detail.blocks.map((b) => `- lines ${b.startLine}-${b.endLine} ${b.title}: ${b.what} Why: ${b.why}`).join('\n') : '(no reference notes)';
+  const prompt = `App: ${loadAnalysis(id)?.summary || ''}\nLesson: ${src.lesson.title}\n${src.lesson.kind === 'commands' ? 'Terminal commands' : 'File: ' + src.lesson.path}\n\n${numbered}\n\n${notes}\n\n` +
+    (prev.length ? `Their previous attempt (score ${prev[prev.length - 1].score}/10):\n"""${prev[prev.length - 1].text}"""\n\n` : '') +
+    `The learner's explanation in their own words:\n"""${text}"""`;
+  const job = newJob('reflect', id, ['Reading your explanation']);
+  (async () => {
+    step(job, 0);
+    const tried = [];
+    for (const provider of order) {
+      if (!isFreeProvider(provider) && guardCap(provider, usage.estimate(provider, [{ inChars: prompt.length + 3000, outTokens: 900, model: settings.claudeModels.lesson }]), settings)) { tried.push(`${WHO[provider]}: over your cap`); continue; }
+      job.steps[0].note = `${WHO[provider]}…`;
+      const model = modelFor(provider, settings, 'lesson');
+      const r = await callAI(provider, settings, { system: REFLECT_SYSTEM + '\n' + (LEVEL_TEXT[settings.level] || ''), prompt, schema: REFLECT_SCHEMA, model, effort: 'low' });
+      usage.record({ provider, model, task: 'reflect', projectId: id, usage: r.usage });
+      if (r.usage?.limits && !isFreeProvider(provider)) usage.setSnapshot(provider, r.usage.limits);
+      if (!r.ok || !r.data || typeof r.data.score !== 'number') { tried.push(`${WHO[provider]}: ${short(r.error || 'unusable answer')}`); continue; }
+      const d = r.data;
+      const attempt = { at: new Date().toISOString(), text, score: Math.max(0, Math.min(10, Math.round(d.score))), verdict: d.verdict, good: (d.good || []).slice(0, 5), missing: (d.missing || []).slice(0, 4), wrong: (d.wrong || []).slice(0, 4), nextTry: d.nextTry, provider };
+      const all = readJSON(reflectFile(id), {}); (all[lessonId] ||= []).push(attempt); writeJSON(reflectFile(id), all);
+      job.result = { attempt, attempts: all[lessonId].length, best: Math.max(...all[lessonId].map((a) => a.score)) };
+      step(job, 0, 'done', `by ${WHO[provider]}`); job.status = 'done';
+      return;
+    }
+    fail(job, new Error('None of your AIs could check it. ' + tried.join(' · ')));
   })();
   return { job };
 }

@@ -105,7 +105,7 @@ export async function renderApp(c, query) {
       </dl>
       <div style="margin:14px 0">${action}</div>
       <div class="k" style="margin-bottom:6px">${ls.length ? 'Built in' : 'Lessons'}</div>
-      ${ls.length ? ls.map((l) => `<a class="plesson ${p.progress[l.id]?.done ? 'done' : ''}" href="#/p/${id}/l/${l.id}"><i>${p.progress[l.id]?.done ? '✓' : l.id.slice(1)}</i><span>${esc(l.title)}</span></a>`).join('') : '<div class="sub">None of your lessons cover this file yet.</div>'}
+      ${ls.length ? ls.map((l) => `<a class="plesson ${p.progress[l.id]?.done ? 'done' : ''}" href="#/p/${id}/l/${l.id}"><i>${p.progress[l.id]?.done ? '✓' : (/^C/.test(l.id) ? '$' : '') + l.id.slice(1)}</i><span>${esc(l.title)}</span></a>`).join('') : '<div class="sub">None of your lessons cover this file yet.</div>'}
       <div class="k" style="margin:16px 0 6px">Connected to</div>
       ${conn.length ? conn.map((n) => `<button class="pconn" data-go="${esc(n.id)}"><i class="dot st-${n.status}"></i>${n.kind === 'endpoint' ? `<b class="mt ${METHOD_CLS(n.method)}">${esc(n.method)}</b> <span class="mono">${esc(n.route)}</span>` : `${esc(n.name)} <span class="sub">${n.kind === 'table' ? 'table' : 'screen'}</span>`}</button>`).join('') : '<div class="sub">Nothing found. It may connect in ways Unvibe can’t see from the code.</div>'}
     </div>`;

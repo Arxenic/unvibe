@@ -40,6 +40,17 @@ For subscription AI, install at least one of `npm install -g @anthropic-ai/claud
    - **Fill gaps:** the important lines are hidden and you write them from a spec.
    - **Recall:** the whole part is hidden and you write it from specs.
    - **Checkpoint:** two questions about *your* code.
+   - **In your own words** (optional): explain the part yourself; the AI scores it out of 10, says what you got, what's missing and why it matters, and what's not quite right. Try again for a new score, or just move on.
+4. **Command lessons** come first: the real terminal commands this repo was built with (`composer create-project`, `npm create vite`, `npm install …`, `npx shadcn add …`, `php artisan make:migration …`, `npm run dev`), worked out from your files. Lessons for generated files start with the command that created them.
+5. **Package lines are explained while you type:** for every line of `package.json` / `composer.json` / `requirements.txt`, whether it's front end, back end or a developer tool, what it is, which of your files use it, and the command that added it (so you know nobody types these by hand).
+
+### The learning science behind it
+
+| Idea | In Unvibe |
+|---|---|
+| Generation effect | You type every line yourself (paste is off); Fill gaps makes you produce the key lines |
+| Active recall | Recall mode and checkpoint questions, without looking at the code |
+| Writing-to-learn / generative learning | In your own words, with an AI rating, gaps and reasons |
 
 ## Status
 
