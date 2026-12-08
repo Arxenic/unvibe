@@ -14,6 +14,9 @@ import * as A from './analyze.js';
 import * as freeai from './freeai.js';
 import { getJob } from './jobs.js';
 import * as router from './router.js';
+import { detectParts, withStatus } from './parts.js';
+import * as runner from './runner.js';
+import * as dbview from './dbview.js';
 
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
 const TOKEN = crypto.randomBytes(18).toString('hex');
@@ -190,7 +193,39 @@ route('POST', '/api/free/ollama/pull', async (req, q, body) => {
   if (!/^[\w.:/-]+$/.test(model)) throw httpErr(400, 'Bad model name');
   return { job: freeai.pullOllama(model) };
 });
-route('POST', '/api/quit', async () => { setTimeout(() => process.exit(0), 300); return { ok: true }; });
+// ----- your app: parts, live run, API, database -----
+const partsCache = new Map();
+function partsFor(id) {
+  const meta = A.loadMeta(id); if (!meta) throw httpErr(404, 'No such project');
+  const c = partsCache.get(id);
+  if (c && c.scannedAt === meta.scannedAt) return { meta, parts: c.parts };
+  const parts = detectParts(meta, A.loadInventory(id));
+  partsCache.set(id, { scannedAt: meta.scannedAt, parts });
+  return { meta, parts };
+}
+const metaOr404 = (id) => { const m = A.loadMeta(id); if (!m) throw httpErr(404, 'No such project'); if (!fs.existsSync(m.root)) throw httpErr(410, 'The project folder is gone. Scan it again.'); return m; };
+route('GET', '/api/projects/:id/parts', async (req, q, body, { id }) => {
+  const { parts } = partsFor(id);
+  return withStatus(parts, A.loadAnalysis(id), readJSON(path.join(A.projectDir(id), 'progress.json'), {}));
+});
+route('GET', '/api/projects/:id/run', async (req, q, body, { id }) => {
+  const meta = metaOr404(id);
+  return { plan: runner.plan(meta), run: runner.getRun(id), folder: meta.root, ownFolder: meta.kind !== 'git' && meta.kind !== 'zip' };
+});
+route('POST', '/api/projects/:id/run/start', async (req, q, body, { id }) => runner.start(metaOr404(id)));
+route('POST', '/api/projects/:id/run/stop', async (req, q, body, { id }) => runner.stop(id));
+route('GET', '/api/projects/:id/run/logs', async (req, q, body, { id }) => runner.logs(id, +q.get('since') || 0));
+route('POST', '/api/projects/:id/run/env', async (req, q, body, { id }) => { const meta = metaOr404(id); runner.saveEnv(meta, body?.values); return { env: runner.envNeeds(meta, runner.plan(meta).services) }; });
+route('POST', '/api/projects/:id/run/request', async (req, q, body, { id }) => {
+  try { return await runner.request(metaOr404(id), body || {}); } catch (e) { throw httpErr(e.status || 400, e.message); }
+});
+route('GET', '/api/projects/:id/db', async (req, q, body, { id }) => dbview.tables(metaOr404(id), q.get('source')));
+route('GET', '/api/projects/:id/db/rows', async (req, q, body, { id }) => {
+  try { return await dbview.rows(metaOr404(id), q.get('source'), q.get('table'), { limit: q.get('limit'), offset: q.get('offset') }); }
+  catch (e) { throw httpErr(400, e.message); }
+});
+
+route('POST', '/api/quit', async () => { runner.stopAll(); setTimeout(() => process.exit(0), 300); return { ok: true }; });
 
 function httpErr(status, message) { const e = new Error(message); e.status = status; return e; }
 
@@ -207,6 +242,10 @@ function send(res, status, data, type = 'application/json; charset=utf-8') {
   res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
   res.end(body);
 }
+
+// stop the learner's running apps when Unvibe stops
+process.on('exit', () => runner.stopAll());
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(0));
 
 export function start({ port = 4317, host = '127.0.0.1' } = {}) {
   return new Promise((resolve, reject) => {

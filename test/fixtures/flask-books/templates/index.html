@@ -1,0 +1,22 @@
+<!doctype html>
+<html>
+<head><title>Books</title></head>
+<body style="font-family: system-ui; max-width: 520px; margin: 40px auto">
+  <h1>My books</h1>
+  <form id="f"><input id="t" placeholder="Title"> <input id="a" placeholder="Author"> <button>Add</button></form>
+  <ul id="list"></ul>
+  <script>
+    async function load() {
+      const res = await fetch('/api/books');
+      const books = await res.json();
+      document.getElementById('list').innerHTML = books.map(b => `<li>${b.title} <small>${b.author || ''}</small></li>`).join('');
+    }
+    document.getElementById('f').onsubmit = async (e) => {
+      e.preventDefault();
+      await fetch('/api/books', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: t.value, author: a.value }) });
+      t.value = ''; a.value = ''; load();
+    };
+    load();
+  </script>
+</body>
+</html>

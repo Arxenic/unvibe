@@ -1,0 +1,23 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Todo {
+  id        Int      @id @default(autoincrement())
+  title     String
+  done      Boolean  @default(false)
+  createdAt DateTime @default(now())
+  list      List?    @relation(fields: [listId], references: [id])
+  listId    Int?
+}
+
+model List {
+  id    Int    @id @default(autoincrement())
+  name  String
+  todos Todo[]
+}

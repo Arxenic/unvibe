@@ -1,4 +1,5 @@
 import { GhostEditor } from './editor.js';
+import { renderApp, renderLive, stopLivePolling } from './live.js';
 
 const TOKEN = document.querySelector('meta[name=unvibe-token]').content;
 const $ = (s, r = document) => r.querySelector(s);
@@ -24,12 +25,12 @@ const S = { state: null, project: null, projectId: null, catalog: null };
 function pct(v) { return v == null ? '—' : (Math.round(v * 10) / 10) + '%'; }
 function renderTop(tab) {
   const p = S.project;
-  $('#topRepo').hidden = !p; $('#topNav').hidden = !p?.analysis;
+  $('#topRepo').hidden = !p; $('#topNav').hidden = !p;
   if (p) $('#topRepo').textContent = p.meta.name;
   $$('#topNav a').forEach((a) => {
     a.classList.toggle('on', a.dataset.tab === tab);
     const lid = nextLesson(p)?.id;
-    a.href = a.dataset.tab === 'work' ? `#/p/${p?.meta.id}/l/${S.lastLesson?.[p?.meta.id] || lid || 'L1'}` : `#/p/${p?.meta.id}/${a.dataset.tab}`;
+    a.href = a.dataset.tab === 'work' ? `#/p/${p?.meta.id}/l/${S.lastLesson?.[p?.meta.id] || lid || 'L1'}` : a.dataset.tab === 'live' ? `#/p/${p?.meta.id}/live/${S.liveSub?.[p?.meta.id] || 'app'}` : `#/p/${p?.meta.id}/${a.dataset.tab}`;
   });
   const st = S.state; if (!st) return;
   const prov = st.settings.provider, ps = st.providers[prov];
@@ -58,8 +59,10 @@ function renderTop(tab) {
 
 // ---------------- router ----------------
 async function route() {
-  const h = location.hash.replace(/^#/, '') || '/';
-  const m = h.match(/^\/p\/([^/]+)(?:\/(map|path|l)(?:\/([^/]+))?)?$/);
+  const [h0, qs] = (location.hash.replace(/^#/, '') || '/').split('?');
+  const h = h0 || '/', query = new URLSearchParams(qs || '');
+  const m = h.match(/^\/p\/([^/]+)(?:\/(map|path|l|app|live)(?:\/([^/]+))?)?$/);
+  stopLivePolling();
   try {
     if (!S.state) S.state = await api('GET', '/api/state');
     if (!S.catalog) S.catalog = await api('GET', '/api/free/catalog');
@@ -68,7 +71,10 @@ async function route() {
     if (!m) { S.project = null; renderTop(); return renderHome(); }
     const id = m[1];
     if (S.projectId !== id || !S.project) { S.project = await api('GET', `/api/projects/${id}`); S.projectId = id; }
-    if (!S.project.analysis) { renderTop(); return renderOverview(); }
+    const lctx = { api, toast, view, project: S.project };
+    if (m[2] === 'app') { S.project = await api('GET', `/api/projects/${id}`); lctx.project = S.project; renderTop('app'); return renderApp(lctx, query); }
+    if (m[2] === 'live') { (S.liveSub ||= {})[id] = m[3] || 'app'; renderTop('live'); return renderLive(lctx, m[3] || 'app', query); }
+    if (!S.project.analysis) { renderTop('path'); return renderOverview(); }
     if (m[2] === 'map') { renderTop('map'); return renderMap(); }
     if (m[2] === 'l') { renderTop('work'); return renderWork(m[3]); }
     renderTop('path'); return renderPath();
@@ -284,7 +290,8 @@ function renderOverview() {
       <div class="sub mono" style="margin-top:2px;word-break:break-all">${esc(p.meta.source)}</div>
       <div class="facts"><div><div class="v">${inv.totals.codeFiles}</div><div class="sub">code files</div></div><div><div class="v">${inv.totals.lines.toLocaleString()}</div><div class="sub">lines of code</div></div></div>
       ${inv.languages.length ? langBlock(inv) : ''}
-      ${inv.committedEnv.length ? `<div class="flag" style="margin-top:18px"><div class="h"><i>security</i>Env file committed</div><div class="w">${inv.committedEnv.map(esc).join(', ')}</div><p>It may contain passwords or keys. Unvibe won't read it or send it to the AI.</p></div>` : ''}
+      ${inv.committedEnv.length ? `<div class="flag" style="margin-top:18px"><div class="h"><i>security</i>Env file committed</div><div class="w">${inv.committedEnv.map(esc).join(', ')}</div><p>It may contain passwords or keys. Unvibe never sends it to the AI.</p></div>` : ''}
+      <div class="note" style="margin-top:20px">Want to see it running first? <a class="link" href="#/p/${p.meta.id}/live">Run it live</a> or <a class="link" href="#/p/${p.meta.id}/app">see its screens, API and database</a>. Free, no AI.</div>
       <div style="margin-top:22px"><a class="link" href="#/">← All projects</a> <button class="link" id="del" style="margin-left:14px;color:var(--dim)">Remove</button></div>
     </div>
     <div class="right" id="ovRight"></div></div>`;
@@ -565,7 +572,7 @@ async function renderWork(lid) {
       api('POST', `/api/projects/${p.meta.id}/progress`, { lessonId: lesson.id, done: true, mode: ED.mode, accuracy: ED.accuracy() }).catch(() => {});
     }
     const pctTyped = Math.round(100 * ED.correctCount() / ED.target.length);
-    ck.innerHTML = `${finished || p.progress[lesson.id]?.done ? `<div class="banner">Lesson done.${next ? ` <a class="btn pri sm" href="#/p/${p.meta.id}/l/${next.id}">Next: ${esc(next.title)} →</a>` : ' That was the last one.'}</div>` : ''}
+    ck.innerHTML = `${finished || p.progress[lesson.id]?.done ? `<div class="banner">Lesson done.${next ? ` <a class="btn pri sm" href="#/p/${p.meta.id}/l/${next.id}">Next: ${esc(next.title)} →</a>` : ' That was the last one.'} <a class="link" href="#/p/${p.meta.id}/app?file=${encodeURIComponent(lesson.path)}">See where this fits in your app</a></div>` : ''}
       <div class="ck ${typedDone ? 'done' : ''}"><span class="b">${typedDone ? '✓' : ''}</span><div>Type this part of <span class="mono">${esc(lesson.path.split('/').pop())}</span> <span class="q">— ${pctTyped}%</span></div></div>
       ${detail ? quiz.map((q, i) => `<div class="ck ${quizState[i] ? 'done' : ''}"><span class="b">${quizState[i] ? '✓' : ''}</span><div><div>${esc(q.question)}</div>
         <div class="opts" data-q="${i}">${q.options.map((o, k) => `<button data-k="${k}" class="${quizState[i] && k === q.answer ? 'right' : ''}">${esc(o)}</button>`).join('')}</div><div class="fb" id="fb${i}">${quizState[i] ? esc(q.explain) : ''}</div></div></div>`).join('')

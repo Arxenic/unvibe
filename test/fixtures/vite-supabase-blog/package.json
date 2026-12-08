@@ -1,0 +1,18 @@
+{
+  "name": "supabase-blog",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "react": "19.1.1",
+    "react-dom": "19.1.1",
+    "@supabase/supabase-js": "2.57.4"
+  },
+  "devDependencies": {
+    "vite": "7.1.5",
+    "@vitejs/plugin-react": "5.0.2"
+  }
+}

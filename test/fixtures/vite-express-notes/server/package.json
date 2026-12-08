@@ -1,0 +1,12 @@
+{
+  "name": "notes-server",
+  "private": true,
+  "scripts": {
+    "dev": "node --watch index.js",
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "express": "5.1.0",
+    "better-sqlite3": "12.4.1"
+  }
+}
