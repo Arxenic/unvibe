@@ -70,6 +70,7 @@ Say "Node.js: $node" 'DarkGray'
 # 2) The app itself. Your data (projects, settings, keys) lives in \data and is kept on updates.
 Say 'Downloading Unvibe...'
 $appZip = Join-Path $Temp 'unvibe-app.zip'
+if (Test-Path $appZip) { Remove-Item $appZip -Recurse -Force }   # leftovers from an interrupted run
 if ($Source -match '^https?://') { Invoke-WebRequest $Source -OutFile $appZip -UseBasicParsing } else { Copy-Item $Source $appZip -Force }
 $unpack = Join-Path $Temp 'unvibe-app'
 if (Test-Path $unpack) { Remove-Item $unpack -Recurse -Force }
