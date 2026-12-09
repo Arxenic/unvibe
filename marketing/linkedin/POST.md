@@ -3,7 +3,7 @@
 ## 1. Post text (copy everything between the lines)
 
 ---
-I'm still new to coding, and like a lot of people right now, I build with AI. The apps work. But when someone asks how a part works, I can't always explain the code behind it.
+I'm an IT graduate. I can read code. But like a lot of developers right now, I build with AI, and when the AI writes most of a project I can read every file and still not know how it was put together: what was set up first, which command created what, why a package is there, and why the code is written that way.
 
 So I built Unvibe.
 
