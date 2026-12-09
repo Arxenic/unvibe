@@ -502,3 +502,17 @@ svg.wires path.now{stroke:var(--acc);stroke-width:2;stroke-dasharray:5 4;animati
 #cmtToggle{font-size:12px;color:var(--mute);margin-left:10px}
 
 .strips{min-width:0}
+
+/* function card: what this function is for */
+.fncard{border:1px solid var(--line2);border-left:2px solid var(--acc);border-radius:6px;padding:10px 12px;margin:0 0 14px;background:var(--panel)}
+.fncard .fh{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:6px}
+.fncard .fname{font-size:13.5px;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.fncard .k{display:block;margin-bottom:2px}
+.fncard .fp{margin:0 0 8px;color:var(--ink);font-size:13px}
+.fncard .fr{margin-top:7px;font-size:12.6px;color:var(--mute)}
+.fncard .fr ul{margin:2px 0 0;padding-left:16px}
+@media (forced-colors:active){.fncard{border-color:CanvasText}}
+.fncard .fmore{margin-top:8px}
+.fncard .fmore summary{cursor:pointer;color:var(--mute);font-size:12px}
+.fncard .fmore summary:hover{color:var(--ink)}
+.fncard .fmore summary:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:3px}

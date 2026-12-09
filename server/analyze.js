@@ -1,4 +1,5 @@
 // AI work: (1) map the whole app and plan the lessons, (2) explain one lesson's code when it's opened.
+import { cleanFunctions } from '../web/lessonview.js';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { DIRS, loadSettings, readJSON, writeJSON } from './config.js';
@@ -34,6 +35,8 @@ export const LESSON_SCHEMA = obj({
   blocks: arr(obj({ startLine: int, endLine: int, title: str, what: str, why: str, ifRemoved: str, spec: str, typeIt: { type: 'boolean' }, related: arr(str) })),
   gapLines: arr(int),
   quiz: arr(obj({ question: str, options: arr(str), answer: int, explain: str })),
+  // Optional in practice: lessons saved before this field existed, and AIs that skip it, simply have none.
+  functions: arr(obj({ name: str, startLine: int, endLine: int, purpose: str, inputs: arr(str), returns: str, sideEffects: str, calledBy: arr(str) })),
 });
 
 const LEVEL_TEXT = {
@@ -63,6 +66,7 @@ Rules:
   typeIt: true for everything a person wrote, including config files and package lists (the learner learns by typing them). false only for machine-generated content (lock files, build output, base64, long generated data dumps). Those are filled in automatically.
 - Package lists (package.json, composer.json, requirements.txt): one block per package line (two or three only if they are clearly one thing, like react + react-dom). Use the "Package facts" given: say whether it is front end, back end or a developer tool, what the package is in one plain sentence, and where this app uses it (file names). In why, name the command that added it (for example "Added with npm install x" or "Added by npx shadcn add checkbox"), so the learner knows nobody types these lines by hand in real life. Explain other keys (scripts, name, type, autoload…) in plain words.
 - gapLines: the 15-30% most important lines to hide in "fill the gaps" mode (logic, conditions, data calls), never blank lines or closing brackets.
+- functions: one entry for each function, method, route handler or component DEFINED in the shown lines (skip anonymous one-line callbacks; return [] if there are none). name = its name. startLine/endLine = its first and last line using the given numbers. purpose = what it is FOR in this app, in one plain sentence (the job it does, not a line-by-line description). inputs = each parameter as "name: what it is". returns = what it gives back, or "nothing". sideEffects = anything it changes outside itself (database write, network call, file, global state, redirect) or "none". calledBy = where it is used in this app, only if visible in the given context, else []. Keep every functions field to one short sentence.
 - quiz: exactly 2 multiple-choice questions about why this code works the way it does in this app (not trivia). 3 options each, answer = index of the correct option, explain = one sentence.
 - Never invent code that isn't shown. Be accurate about the language and framework.`;
 
@@ -420,7 +424,8 @@ async function explainLesson(id, lessonId, order, settings, { onNote, skip } = {
     if (!blocks.length) { tried.push(`${WHO[provider]}: explained nothing`); continue; }
     const gapLines = [...new Set((d.gapLines || []).filter((n) => n >= first && n <= last && src.lines[n - first].trim().length > 2))];
     const quiz = (d.quiz || []).filter((q) => q.options?.length >= 2 && q.answer >= 0 && q.answer < q.options.length).slice(0, 3);
-    writeJSON(lessonFile(id, lessonId), { overview: d.overview, blocks, gapLines, quiz, provider, model: r.usage?.model || model || 'default', createdAt: new Date().toISOString(), tried });
+    const functions = cleanFunctions(d.functions, first, last);
+    writeJSON(lessonFile(id, lessonId), { overview: d.overview, blocks, gapLines, quiz, functions, provider, model: r.usage?.model || model || 'default', createdAt: new Date().toISOString(), tried });
     return { provider, blocks: blocks.length, tried };
   }
   const e = new Error(tried.length ? tried.join(' · ') : 'No AI available.');
