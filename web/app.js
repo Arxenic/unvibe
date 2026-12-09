@@ -521,6 +521,51 @@ function renderMap() {
 
 // ---------------- workbench ----------------
 let ED = null;
+// Workbench panes the learner can drag to resize (lesson list, explanation, checkpoint area).
+// Double-click a handle to hide that pane; double-click (or the small tab) again to bring it back. Remembered.
+const PANE = { l: { min: 150, max: 460, def: 230, shut: 0 }, r: { min: 220, max: 720, def: 310, shut: 0 }, b: { min: 110, max: 0.75, def: 240, shut: 32 } };
+function setupResize() {
+  const wb = $('.wb'), mid = $('.wb-mid'); if (!wb || !mid) return;
+  let st; try { st = JSON.parse(localStorage.getItem('uv:panes') || '{}'); } catch { st = {}; }
+  const max = (k) => (PANE[k].max < 1 ? Math.round(window.innerHeight * PANE[k].max) : PANE[k].max);
+  const apply = () => {
+    for (const k of ['l', 'r', 'b']) {
+      const v = st[k]?.shut ? PANE[k].shut : Math.max(PANE[k].min, Math.min(max(k), st[k]?.v ?? PANE[k].def));
+      (k === 'b' ? wb : wb).style.setProperty({ l: '--wl', r: '--wr', b: '--bh' }[k], v + 'px');
+      $(`.gut-${k}`)?.classList.toggle('closed', !!st[k]?.shut);
+    }
+    $('.wb-left')?.classList.toggle('shut', !!st.l?.shut);
+    $('.wb-right')?.classList.toggle('shut', !!st.r?.shut);
+    mid.classList.toggle('shutb', !!st.b?.shut);
+    mid.classList.toggle('customb', st.b?.v != null || !!st.b?.shut);
+  };
+  const save = () => localStorage.setItem('uv:panes', JSON.stringify(st));
+  const toggle = (k) => { st[k] = { ...(st[k] || {}), shut: !st[k]?.shut }; apply(); save(); };
+  apply();
+  // clicking Checkpoint / In your own words while the bottom is hidden brings it back
+  $$('.btabs [data-bt]').forEach((b) => b.addEventListener('click', () => { if (st.b?.shut) toggle('b'); }));
+  $$('.gut').forEach((g) => {
+    const k = g.dataset.g;
+    g.addEventListener('dblclick', () => toggle(k));
+    g.querySelector('.tab')?.addEventListener('click', (e) => { e.stopPropagation(); toggle(k); });
+    g.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.classList.contains('tab')) return;
+      e.preventDefault(); try { g.setPointerCapture(e.pointerId); } catch {} g.classList.add('on'); wb.classList.add('dragging'); if (k === 'b') wb.classList.add('rows');
+      const r = wb.getBoundingClientRect(), mr = mid.getBoundingClientRect();
+      const startV = st[k]?.shut ? st[k]?.v ?? PANE[k].def : st[k]?.v ?? PANE[k].def; // size to come back to if it gets hidden
+      const move = (ev) => {
+        let v = k === 'l' ? ev.clientX - r.left : k === 'r' ? r.right - ev.clientX : mr.bottom - ev.clientY;
+        const shut = v < PANE[k].min * 0.5; // pull it almost closed and it hides
+        st[k] = { v: shut ? startV : Math.max(PANE[k].min, Math.min(max(k), Math.round(v))), shut };
+        apply();
+      };
+      const up = () => { g.classList.remove('on'); wb.classList.remove('dragging', 'rows'); g.removeEventListener('pointermove', move); save(); };
+      g.addEventListener('pointermove', move);
+      g.addEventListener('pointerup', up, { once: true });
+      g.addEventListener('pointercancel', up, { once: true });
+    });
+  });
+}
 async function renderWork(lid) {
   const p = S.project, an = p.analysis;
   const lesson = an.lessons.find((l) => l.id === lid) || an.lessons[0];
@@ -553,11 +598,15 @@ async function renderWork(lid) {
         <div class="inline"><button class="btn pri sm" id="markRead">${p.progress[lesson.id]?.done ? 'Read ✓' : 'Mark as read'}${next ? ', next lesson →' : ''}</button><button class="link" id="typeAnyway">Type it anyway</button></div></div>` : ''}
       <div class="gapbar" id="gapbar" hidden></div>
       </div>
+      <div class="gut gut-l" data-g="l" title="Drag to resize the lesson list · double-click to hide it"><span class="tab">›</span></div>
+      <div class="gut gut-r" data-g="r" title="Drag to resize the explanation · double-click to hide it"><span class="tab">‹</span></div>
+      <div class="gut gut-b" data-g="b" title="Drag to resize the checkpoint area · double-click to shrink it"></div>
       <div class="editor ${lesson.kind === 'commands' ? 'term' : ''}" id="ed" aria-label="Code editor: type the code"></div>
       <div class="bottom"><div class="btabs"><button class="t on" data-bt="ck">Checkpoint</button><button class="t" data-bt="ow" id="owTab">In your own words${L.reflections?.length ? ` <span class="ow">✎ ${Math.max(...L.reflections.map((a) => a.score))}/10</span>` : ''}</button><span class="stat" id="stat"></span></div><div class="bpane" id="ck"></div><div class="bpane" id="owp" hidden></div></div>
     </div>
     <aside class="wb-right"><div class="ex" id="ex"></div></aside></div>`;
 
+  setupResize();
   let detail = L.detail;
   if ($('#markRead')) $('#markRead').onclick = async () => {
     p.progress[lesson.id] = { done: true };
