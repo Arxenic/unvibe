@@ -28,7 +28,8 @@ test('suggests only folders that exist, never the home folder itself', () => {
 test('approving: offered folders work, strangers and system folders do not', () => {
   local.roots(); // offers Projects and Documents
   assert.throws(() => local.addRoot(base), /Choose that folder/);
-  assert.throws(() => local.addRoot('/usr'), /Choose that folder|too broad/);
+  const sys = process.platform === 'win32' ? (process.env.SystemRoot || 'C:\\Windows') : '/usr';
+  assert.throws(() => local.addRoot(sys), /Choose that folder|too broad/);
   assert.throws(() => local.addRoot('relative/path'), /doesn’t exist/);
   const r = local.addRoot(P('Projects'));
   assert.deepEqual(r.approved.map((x) => x.label), ['~/Projects']);

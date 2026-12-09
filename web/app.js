@@ -215,7 +215,7 @@ async function bindGithub() {
   };
   const noteFor = (repo) => {
     if (!repo.private) return '';
-    const e = exposure(), names = (a) => a.map((i) => esc(NAME[i])).join(', ');
+    const e = exposure(), names = (a) => { const n = a.map((i) => esc(NAME[i])); return n.length > 1 ? n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1] : n.join(''); };
     if (e.free.length) return `<b>Private repo.</b> Its code will be sent to ${names([...e.sub, ...e.free])}. Free AIs (${names(e.free)}) may keep or train on what you send. For private code, set “One AI” to Claude below, or turn on “Keep my code on this computer”.`;
     if (e.sub.length) return `<b>Private repo.</b> Its code will be sent to ${names(e.sub)} through your own subscription. It is not stored by Unvibe anywhere except this computer.`;
     if (e.local.length) return `<b>Private repo.</b> Its code is processed by ${names(e.local)} on this computer and does not leave it.`;
@@ -223,8 +223,8 @@ async function bindGithub() {
   };
   const drawOff = () => {
     ++ghGen;
-    box.innerHTML = `<label class="k">Or pick from your GitHub</label>
-      <div class="sub" style="margin:0 0 8px">Choose from your own repos, public or private. The token stays on this computer, in a file only you can read.</div>
+    box.innerHTML = `<label class="k">Optional: pick from your GitHub</label>
+      <div class="sub" style="margin:0 0 8px">Not needed for public repos: paste the link above, no account or Git required. Connect only if you want to pick from a list or open a private repo. The token stays on this computer, in a file only you can read.</div>
       <button class="btn" id="ghOpen" aria-expanded="false" aria-controls="ghForm">Connect GitHub</button>
       <div class="ghform" id="ghForm" hidden>
         <ol>
@@ -417,7 +417,7 @@ function renderHome() {
       <div><h1>Learn the app you already have</h1><p>Point Unvibe at your repo. It builds a course from your own code, in the order a developer would build it, and you rebuild it by hand.</p></div>
       <div class="field"><label class="k" for="src">Your repo</label>
         <div class="urlin"><input id="src" placeholder="github.com/you/your-app  or  a folder" spellcheck="false" autocomplete="off"><button class="btn" id="browseBtn" type="button">Browse…</button><button class="btn pri" id="scanBtn">Scan</button></div>
-        <div class="sub" style="margin-top:6px">Scanning is free; it doesn't use AI. Public GitHub repos, your own repos (connect GitHub below), and folders on this computer (Browse, or find them below) work.</div>
+        <div class="sub" style="margin-top:6px">Scanning is free; it doesn't use AI. Paste a public GitHub link or a folder on this computer. No GitHub account or Git install needed.</div>
         <div class="err" id="scanErr"></div></div>
       <div class="field" id="lcbox"></div>
       <div class="field" id="ghbox"></div>

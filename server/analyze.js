@@ -236,7 +236,8 @@ export function analysisPlan(id, scope, provider) {
 // Estimated calls for explaining a part / rating an explanation, sized by the part's complexity tier.
 export function lessonCalls(chars, tier = 'medium', provider = 'claude') {
   const pl = tierPlan(tier, provider, loadSettings());
-  const out = Math.min(9000, 1200 + chars / 5) * TIERS[tier].explainFactor * (EFFORT_OUT[pl.effort] || 1);
+  // + the per-function list (about one line of output per 40 characters of code, capped)
+  const out = (Math.min(9000, 1200 + chars / 5) + Math.min(1500, chars / 40)) * TIERS[tier].explainFactor * (EFFORT_OUT[pl.effort] || 1);
   return [{ inChars: chars + LESSON_SYSTEM.length + 3000, outTokens: Math.round(out), model: pl.model || 'sonnet' }];
 }
 export function reflectCalls(chars, tier = 'medium', provider = 'claude') {
