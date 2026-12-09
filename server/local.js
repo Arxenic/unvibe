@@ -15,7 +15,7 @@ import { SKIP_NAMES, SUGGESTED_FOLDERS, forbiddenRoot, isCodeFile, isInside, lab
 
 const FILE = path.join(HOME, 'local-roots.json');
 const USER_HOME = os.homedir();
-const MAX_DEPTH = 4, MAX_DIRS = 5000, MAX_RESULTS = 200, MAX_MS = 8000, MAX_FILES_COUNTED = 300;
+const MAX_DEPTH = 4, MAX_DIRS = 5000, MAX_RESULTS = 200, MAX_MS = 4000, MAX_FILES_COUNTED = 300;
 
 const err = (status, message) => Object.assign(new Error(message), { status });
 const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
@@ -81,16 +81,16 @@ export function inspect(dir) {
 
 // Walks the approved folders (or the ones given) looking for projects. Does not walk into a project it found.
 export function find(rootList) {
-  const start = Date.now(), out = [], visited = { n: 0 };
+  const start = Date.now(), out = [], visited = { n: 0 }, blocked = [];
   let truncated = false;
   const mine = key(HOME);
   const visit = (dir, depth) => {
     if (out.length >= MAX_RESULTS || visited.n >= MAX_DIRS || Date.now() - start > MAX_MS) { truncated = true; return; }
     visited.n++;
-    const ents = ls(dir); if (!ents) return;
+    const ents = ls(dir); if (!ents) { if (depth === 0) blocked.push(pretty(dir, USER_HOME)); return; }
     const markers = markersIn(ents.map((e) => e.name));
     const direct = ents.filter((e) => e.isFile() && isCodeFile(e.name)).length;
-    if (depth > 0 && looksLikeProject(markers, direct)) { out.push(inspect(dir)); return; }
+    if (looksLikeProject(markers, depth > 0 ? direct : 0)) { out.push(inspect(dir)); return; } // a chosen folder that is itself a project is one result
     if (depth >= MAX_DEPTH) return;
     for (const e of ents) {
       if (!e.isDirectory() || e.name.startsWith('.') || SKIP_NAMES.has(e.name)) continue;
@@ -103,7 +103,7 @@ export function find(rootList) {
   for (const r of rootList) { const p = path.resolve(r); if (isDir(p)) { offer(p); visit(p, 0); } if (truncated) break; }
   for (const p of out) offer(p.path);
   out.sort((a, b) => b.modified - a.modified);
-  return { projects: out, truncated };
+  return { projects: out, truncated, blocked, ms: Date.now() - start };
 }
 
 export function findApproved() {

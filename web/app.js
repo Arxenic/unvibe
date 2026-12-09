@@ -292,7 +292,7 @@ async function bindGithub() {
 // ---- This computer: Browse for a folder, or find projects in folders you approve ----
 function bindLocal() {
   const box = $('#lcbox'); if (!box) return;
-  let roots = { approved: [], suggested: [] }, projects = [], truncated = false, ran = false;
+  let roots = { approved: [], suggested: [] }, projects = [], truncated = false, ran = false, blocked = [];
   const note = (html, warn) => { const n = $('#lcNote'); if (!n) return; n.hidden = !html; n.innerHTML = html || ''; n.classList.toggle('warn', !!warn); };
   const kinds = (p) => (p.markers.length ? p.markers.join(' · ') : 'Code files');
   const fillFrom = (p) => {
@@ -317,8 +317,8 @@ function bindLocal() {
     try {
       const r = await api('POST', '/api/local/browse');
       if (r.cancelled) return;
-      if (forRoot) { roots = await api('POST', '/api/local/roots', { add: r.folder.path }); await search(); }
-      else showFolder(r.folder);
+      if (forRoot && !r.folder.isProject) { roots = await api('POST', '/api/local/roots', { add: r.folder.path }); await search(); }
+      else showFolder(r.folder); // a project itself is filled in, not added as a place to search
     } catch (e) { note(esc(e.message), true); }
     finally { b.disabled = false; b.textContent = label; }
   };
@@ -338,6 +338,7 @@ function bindLocal() {
         <button class="btn" id="lcAdd" type="button">Choose another folder…</button>
         ${have ? '<button class="link" id="lcAgain" type="button">Search again</button>' : ''}</div>
       <div class="err" id="lcErr" role="alert"></div>
+      ${blocked.length ? `<div class="ghnote warn" role="alert">Unvibe couldn’t open ${blocked.map((x) => `<b>${esc(x)}</b>`).join(', ')}. On a Mac, open System Settings → Privacy &amp; Security → Files and Folders (or Full Disk Access), allow the app that started Unvibe (for example Terminal), then press Search again.</div>` : ''}
       <div id="lcResults"></div>`;
     $('#lcAdd').onclick = () => browse(true);
     const go = $('#lcGo'); if (go) go.onclick = async () => {
@@ -354,7 +355,7 @@ function bindLocal() {
   const rows = () => $$('#lcList .ghrow');
   function drawList() {
     const out = $('#lcResults'); if (!out) return;
-    if (!projects.length) { out.innerHTML = ran ? '<div class="sub" style="padding:10px 0">No code projects found there. Try another folder.</div>' : ''; return; }
+    if (!projects.length) { out.innerHTML = ran && !blocked.length ? '<div class="sub" style="padding:10px 0">No code projects found there. Try another folder.</div>' : ''; return; }
     out.innerHTML = `<div class="sub" style="margin:10px 0 6px">${projects.length} project${projects.length === 1 ? '' : 's'}${truncated ? ' (stopped early; there may be more)' : ''}, recently changed first</div>
       ${projects.length > 8 ? '<input id="lcQ" class="ghq" placeholder="Search these projects" spellcheck="false" autocomplete="off" aria-label="Search these projects">' : ''}
       <div class="ghlist" id="lcList" role="listbox" aria-label="Projects on this computer"></div>`;
@@ -379,7 +380,7 @@ function bindLocal() {
   }
   async function search() {
     const out = $('#lcResults'); if (out) out.innerHTML = '<div class="sub" style="padding:10px 0" role="status">Looking…</div>';
-    try { const r = await api('POST', '/api/local/find'); projects = r.projects; truncated = r.truncated; ran = true; roots = await api('GET', '/api/local/roots'); drawRoots(); }
+    try { const r = await api('POST', '/api/local/find'); projects = r.projects; truncated = r.truncated; blocked = r.blocked || []; ran = true; roots = await api('GET', '/api/local/roots'); drawRoots(); }
     catch (e) { const el = $('#lcErr') || out; if (el) el.textContent = e.message; }
   }
   box.innerHTML = `<label class="k">Or find a project on this computer</label>

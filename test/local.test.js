@@ -95,3 +95,24 @@ test('browse: a chosen folder is described and becomes allowed; cancel and missi
   assert.equal(home.folder.tooBroad, true); assert.deepEqual(home.folder.inside, []);
   delete process.env.UNVIBE_FAKE_BROWSE;
 });
+
+test('a chosen folder that is itself a project is one result, not a place to search (no "src" project)', () => {
+  local.roots();
+  local.addRoot(P('Projects/app1'));
+  const names = local.find([P('Projects/app1')]).projects.map((p) => p.name);
+  assert.deepEqual(names, ['app1']);
+});
+
+test('folders the system will not let us open are reported, not silently empty', () => {
+  const gone = P('Projects/vanished');
+  const r = local.find([gone]); // not a directory: skipped, not reported as blocked
+  assert.deepEqual(r.projects, []);
+  const locked = P('Documents/locked'); fs.mkdirSync(locked); fs.chmodSync(locked, 0o000);
+  try {
+    if (process.getuid && process.getuid() !== 0) {
+      const b = local.find([locked]);
+      assert.deepEqual(b.blocked, ['~/Documents/locked']);
+      assert.deepEqual(b.projects, []);
+    }
+  } finally { fs.chmodSync(locked, 0o755); }
+});
