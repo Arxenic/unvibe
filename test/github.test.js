@@ -61,6 +61,16 @@ test('connect saves the token in an owner-only file and never returns it', async
   assert.equal(gh.tokenForGit(), TOKEN);
 });
 
+test('a stale world-readable temp file is never reused for the token', async () => {
+  if (process.platform === 'win32') return;
+  const tmp = path.join(home, 'github.json.tmp');
+  fs.writeFileSync(tmp, 'old', { mode: 0o644 });
+  fs.chmodSync(tmp, 0o644);
+  await gh.connect(TOKEN);
+  assert.equal(fs.existsSync(tmp), false); // renamed into place, nothing left behind
+  assert.equal(fs.statSync(path.join(home, 'github.json')).mode & 0o777, 0o600);
+});
+
 test('listRepos pages through results (130 repos = 2 pages), shaped, with a filter', async () => {
   const before = seen.length;
   const r = await gh.listRepos({ refresh: true });

@@ -136,8 +136,15 @@ function removeCloneIfUnused(meta) {
   if (!meta || meta.kind !== 'git' || !meta.root) return;
   const root = path.resolve(meta.root), base = path.resolve(DIRS.repos) + path.sep;
   if (!root.startsWith(base)) return;
-  const stillUsed = listProjects().some((p) => path.resolve(A.loadMeta(p.id)?.root || '') === root);
-  if (!stillUsed) fs.rmSync(root, { recursive: true, force: true });
+  // Another project that scans this clone, or a folder inside it, still needs the files.
+  const stillUsed = listProjects().some((p) => {
+    const r = path.resolve(A.loadMeta(p.id)?.root || '');
+    return r === root || r.startsWith(root + path.sep);
+  });
+  if (stillUsed) return;
+  // Running a downloaded Laravel app writes its .env and SQLite database into the clone. That is the learner's data now.
+  if (['.env', path.join('database', 'database.sqlite')].some((f) => fs.existsSync(path.join(root, f)))) return;
+  fs.rmSync(root, { recursive: true, force: true });
 }
 route('POST', '/api/projects/:id/analyze', async (req, q, body, { id }) => {
   if (!A.loadMeta(id)) throw httpErr(404, 'No such project');
