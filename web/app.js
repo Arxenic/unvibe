@@ -199,6 +199,96 @@ function provRow(p, st, settings) {
     <div>${extra}</div></label>`;
 }
 
+// ---- GitHub: connect, then pick one of your own repos (public or private) ----
+async function bindGithub() {
+  const box = $('#ghbox'); if (!box) return;
+  let st; try { st = await api('GET', '/api/github/status'); } catch { box.hidden = true; return; }
+  const fmtDate = (d) => (d || '').slice(0, 10);
+  const exposure = () => {
+    const t = S.state.team || {}, kind = Object.fromEntries((t.team || []).map((x) => [x.id, x.kind]));
+    const ids = [...new Set(['analysis', 'lesson'].flatMap((k) => (t.routes?.[k] || []).map((r) => r.id)))];
+    return { ids, free: ids.filter((i) => kind[i] === 'free'), sub: ids.filter((i) => kind[i] === 'sub'), local: ids.filter((i) => kind[i] === 'local') };
+  };
+  const noteFor = (repo) => {
+    if (!repo.private) return '';
+    const e = exposure(), names = (a) => a.map((i) => esc(NAME[i])).join(', ');
+    if (e.free.length) return `<b>Private repo.</b> Its code will be sent to ${names([...e.sub, ...e.free])}. Free AIs (${names(e.free)}) may keep or train on what you send. For private code, set “One AI” to Claude below, or turn on “Keep my code on this computer”.`;
+    if (e.sub.length) return `<b>Private repo.</b> Its code will be sent to ${names(e.sub)} through your own subscription. It is not stored by Unvibe anywhere except this computer.`;
+    return `<b>Private repo.</b> Connect an AI first; until you choose, nothing is sent. Unvibe keeps the downloaded copy on this computer.`;
+  };
+  const drawOff = () => {
+    box.innerHTML = `<label class="k">Or pick from your GitHub</label>
+      <div class="sub" style="margin:0 0 8px">Choose from your own repos, public or private. The token stays on this computer, in a file only you can read.</div>
+      <button class="btn" id="ghOpen" aria-expanded="false" aria-controls="ghForm">Connect GitHub</button>
+      <div class="ghform" id="ghForm" hidden>
+        <ol>
+          <li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">GitHub’s token page</a>.</li>
+          <li>Name it “Unvibe”, set it to expire in 30 days, and choose which repos it can see.</li>
+          <li>Under <b>Repository permissions</b>, set <b>Contents</b> to <b>Read-only</b>. Nothing else is needed.</li>
+          <li>Press <b>Generate token</b>, copy it, and paste it here:</li>
+        </ol>
+        <div class="urlin"><input id="ghTok" type="password" placeholder="github_pat_…" spellcheck="false" autocomplete="off" aria-label="GitHub token"><button class="btn pri" id="ghGo">Connect</button></div>
+        <div class="sub" style="margin-top:6px">Already use the GitHub CLI? Run <span class="mono">gh auth login</span> in a terminal, then <button class="link" id="ghRecheck">check again</button>.</div>
+        <div class="err" id="ghErr" role="alert"></div>
+      </div>`;
+    $('#ghOpen').onclick = () => { const f = $('#ghForm'); f.hidden = !f.hidden; $('#ghOpen').setAttribute('aria-expanded', String(!f.hidden)); if (!f.hidden) $('#ghTok').focus(); };
+    const go = async () => {
+      const b = $('#ghGo'), tok = $('#ghTok').value.trim(); if (!tok) return $('#ghTok').focus();
+      b.disabled = true; b.textContent = 'Checking…'; $('#ghErr').textContent = '';
+      try { st = await api('POST', '/api/github/connect', { token: tok }); drawOn(); }
+      catch (e) { $('#ghErr').textContent = e.message; b.disabled = false; b.textContent = 'Connect'; }
+    };
+    $('#ghGo').onclick = go;
+    $('#ghTok').onkeydown = (e) => { if (e.key === 'Enter') go(); };
+    $('#ghRecheck').onclick = async () => { st = await api('GET', '/api/github/status').catch(() => st); if (st.connected) drawOn(); else toast('No GitHub CLI login found yet.'); };
+  };
+  const drawOn = async () => {
+    box.innerHTML = `<label class="k" for="ghQ">Pick from your GitHub</label>
+      <div class="inline" style="margin:0 0 8px"><span class="sub">Signed in as <b>${esc(st.login || 'GitHub')}</b>${st.source === 'gh' ? ' (GitHub CLI)' : ''}</span>
+        <button class="link" id="ghRefresh">Refresh</button>${st.source === 'token' ? '<button class="link" id="ghOff">Disconnect</button>' : ''}</div>
+      <input id="ghQ" class="ghq" placeholder="Search your repos" spellcheck="false" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="ghList">
+      <div class="ghlist" id="ghList" role="listbox" aria-label="Your GitHub repos"><div class="sub" style="padding:10px">Loading your repos…</div></div>
+      <div class="ghnote" id="ghNote" role="status" aria-live="polite" hidden></div>`;
+    let repos = [];
+    const rows = () => $$('#ghList .ghrow');
+    const pick = (full) => {
+      const r = repos.find((x) => x.fullName === full); if (!r) return;
+      $('#src').value = r.fullName;
+      rows().forEach((x) => x.setAttribute('aria-selected', String(x.dataset.r === full)));
+      const n = $('#ghNote'), html = noteFor(r); n.hidden = !html; n.innerHTML = html;
+      $('#scanBtn').focus();
+    };
+    const draw = () => {
+      const q = $('#ghQ').value.trim().toLowerCase();
+      const shown = repos.filter((r) => !q || r.fullName.toLowerCase().includes(q) || r.description.toLowerCase().includes(q)).slice(0, 60);
+      $('#ghList').innerHTML = shown.length ? shown.map((r) => `<button class="ghrow" role="option" aria-selected="false" data-r="${esc(r.fullName)}">
+          <span class="gn"><span class="mono">${esc(r.fullName)}</span><span class="gb ${r.private ? 'priv' : ''}">${r.private ? '🔒 Private' : 'Public'}</span></span>
+          <span class="gs">${esc([r.language, r.pushedAt ? 'updated ' + fmtDate(r.pushedAt) : '', r.archived ? 'archived' : '', r.fork ? 'fork' : ''].filter(Boolean).join(' · '))}</span>
+          ${r.description ? `<span class="gd">${esc(r.description)}</span>` : ''}</button>`).join('')
+        : `<div class="sub" style="padding:10px">${repos.length ? 'No repo matches that.' : 'No repos found for this account.'}</div>`;
+    };
+    const load = async (refresh) => {
+      try { const r = await api('GET', `/api/github/repos${refresh ? '?refresh=1' : ''}`); repos = r.repos; draw(); }
+      catch (e) { $('#ghList').innerHTML = `<div class="err" style="padding:10px" role="alert">${esc(e.message)}</div>`; }
+    };
+    $('#ghList').onclick = (e) => { const b = e.target.closest('.ghrow'); if (b) pick(b.dataset.r); };
+    $('#ghQ').oninput = draw;
+    $('#ghQ').onkeydown = (e) => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); rows()[0]?.focus(); }
+      else if (e.key === 'Enter') { e.preventDefault(); const f = rows()[0]; if (f) pick(f.dataset.r); }
+    };
+    $('#ghList').onkeydown = (e) => {
+      const r = rows(), i = r.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') { e.preventDefault(); r[Math.min(r.length - 1, i + 1)]?.focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); if (i <= 0) $('#ghQ').focus(); else r[i - 1].focus(); }
+    };
+    $('#ghRefresh').onclick = () => load(true);
+    const off = $('#ghOff'); if (off) off.onclick = async () => { await api('POST', '/api/github/disconnect'); st = { connected: false }; drawOff(); };
+    load(false);
+  };
+  if (st.connected) drawOn(); else drawOff();
+}
+
 function renderHome() {
   const st = S.state, set = st.settings;
   view.innerHTML = `<div class="home ${set.aiMode === 'one' ? 'mode-one' : 'mode-auto'}">
@@ -206,8 +296,9 @@ function renderHome() {
       <div><h1>Learn the app you already have</h1><p>Point Unvibe at your repo. It builds a course from your own code, in the order a developer would build it, and you rebuild it by hand.</p></div>
       <div class="field"><label class="k" for="src">Your repo</label>
         <div class="urlin"><input id="src" placeholder="github.com/you/your-app  or  C:\\path\\to\\project" spellcheck="false" autocomplete="off"><button class="btn pri" id="scanBtn">Scan</button></div>
-        <div class="sub" style="margin-top:6px">Scanning is free; it doesn't use AI. Public GitHub repos and folders on this computer work.</div>
+        <div class="sub" style="margin-top:6px">Scanning is free; it doesn't use AI. Public GitHub repos, your own repos (connect GitHub below), and folders on this computer work.</div>
         <div class="err" id="scanErr"></div></div>
+      <div class="field" id="ghbox"></div>
       <div class="field"><label class="k">AI subscription you already have</label>
         <div class="prov">${provRow('claude', st.providers, set)}${provRow('codex', st.providers, set)}</div>
         <div class="inline" style="margin-top:8px"><span class="sub">Sign-in happens on Claude's or OpenAI's own page. Unvibe never sees your password.</span><button class="link" id="refreshAI">Refresh</button></div></div>
@@ -243,6 +334,7 @@ function renderHome() {
     } catch (e) { $('#scanErr').textContent = e.message; } finally { b.disabled = false; b.textContent = 'Scan'; }
   };
   $('#scanBtn').onclick = doScan;
+  bindGithub();
   bindTeam();
   $('#src').onkeydown = (e) => { if (e.key === 'Enter') doScan(); };
   $('#refreshAI').onclick = async () => { await refreshState(true); renderHome(); };

@@ -5,6 +5,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DIRS, writeJSON, readJSON } from './config.js';
+import { tokenForGit } from './github.js';
+import { gitTokenEnv } from './githubfmt.js';
 
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'out', '.next', '.nuxt', '.svelte-kit', '.turbo', '.vercel',
   '.output', 'coverage', '__pycache__', '.venv', 'venv', 'env', '.mypy_cache', '.pytest_cache', 'vendor', 'target', 'bin', 'obj',
@@ -60,15 +62,18 @@ function ghAvailable() {
 }
 const GIT_ENV = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_ASKPASS: '', SSH_ASKPASS: '' };
 function gitArgs(args) {
-  const cred = ghAvailable() ? ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential'] : ['-c', 'credential.helper='];
+  // A token pasted into Unvibe is passed to git through the environment (see gitEnv), so no credential helper is needed.
+  const cred = tokenForGit() ? ['-c', 'credential.helper='] : ghAvailable() ? ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential'] : ['-c', 'credential.helper='];
   return [...cred, '-c', 'credential.interactive=false', ...args];
 }
+// GIT_ENV, plus the pasted GitHub token (if any) as an HTTP header for github.com only.
+function gitEnv() { const t = tokenForGit(); return t ? gitTokenEnv(t, GIT_ENV) : GIT_ENV; }
 function gitError(e, url) {
   const msg = String(e.stderr || e.message || e);
   if (/could not read Username|Authentication failed|terminal prompts disabled|not found|403|Repository not found/i.test(msg)) {
     return new Error(ghAvailable()
       ? `Couldn't open ${url}. It's private and your GitHub account doesn't have access, or the URL is wrong.`
-      : `Couldn't open ${url}. It's private or the URL is wrong. For private repos, install the GitHub CLI and run "gh auth login", or clone it yourself and scan the folder.`);
+      : `Couldn't open ${url}. It's private or the URL is wrong. For private repos, press "Connect GitHub" on the home screen, or clone it yourself and scan the folder.`);
   }
   if (e.code === 'ETIMEDOUT' || /timed out/i.test(msg)) return new Error('Downloading the repo took too long. Clone it yourself and scan the folder instead.');
   return new Error('git clone failed: ' + msg.trim().split('\n').slice(-2).join(' ').slice(0, 300));
@@ -83,8 +88,10 @@ function gitAvailable() {
 
 // No Git on this computer: download the repo as a .zip from GitHub (public repos) and unpack it.
 async function downloadZip(owner, name, dest) {
-  const url = `https://codeload.github.com/${owner}/${name}/zip/HEAD`;
-  const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(300_000) });
+  const token = tokenForGit();
+  // With a pasted token, ask the GitHub API for the zip (works for private repos); the token only goes to api.github.com.
+  const url = token ? `https://api.github.com/repos/${owner}/${name}/zipball` : `https://codeload.github.com/${owner}/${name}/zip/HEAD`;
+  const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(300_000), ...(token ? { headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'unvibe' } } : {}) });
   if (res.status === 404) throw new Error(`Couldn't download ${owner}/${name}. It's private or the URL is wrong. For private repos, install Git and the GitHub CLI, or download the project yourself and scan the folder.`);
   if (!res.ok) throw new Error(`GitHub download failed (${res.status}).`);
   const tmp = dest + '.zip';
@@ -110,7 +117,7 @@ async function downloadZip(owner, name, dest) {
 function cloneRepo(src) {
   const { url, name, owner } = normalizeGitUrl(src);
   const dest = path.join(DIRS.repos, `${owner ? owner + '__' : ''}${name}`.replace(/[^\w.-]/g, '_'));
-  const opts = { stdio: ['ignore', 'ignore', 'pipe'], timeout: 600_000, windowsHide: true, env: GIT_ENV };
+  const opts = { stdio: ['ignore', 'ignore', 'pipe'], timeout: 600_000, windowsHide: true, env: gitEnv() };
   const complete = () => { try { execFileSync('git', ['-C', dest, 'rev-parse', '--verify', 'HEAD'], { stdio: 'ignore', windowsHide: true }); return fs.readdirSync(dest).length > 1; } catch { return false; } };
   if (fs.existsSync(path.join(dest, '.git')) && complete()) {
     try { execFileSync('git', gitArgs(['-C', dest, 'pull', '--ff-only', '--depth', '1']), { ...opts, timeout: 180_000 }); } catch {}

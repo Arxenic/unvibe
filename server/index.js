@@ -17,6 +17,7 @@ import * as router from './router.js';
 import { detectParts, withStatus } from './parts.js';
 import * as runner from './runner.js';
 import * as dbview from './dbview.js';
+import * as github from './github.js';
 
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
 const TOKEN = crypto.randomBytes(18).toString('hex');
@@ -123,10 +124,20 @@ route('GET', '/api/projects/:id', async (req, q, body, { id }) => {
 });
 route('GET', '/api/projects/:id/estimates', async (req, q, body, { id }) => estimatesFor(id));
 route('DELETE', '/api/projects/:id', async (req, q, body, { id }) => {
-  if (!A.loadMeta(id)) throw httpErr(404, 'No such project');
+  const meta = A.loadMeta(id); if (!meta) throw httpErr(404, 'No such project');
   fs.rmSync(A.projectDir(id), { recursive: true, force: true });
+  removeCloneIfUnused(meta);
   return { ok: true };
 });
+// A repo Unvibe downloaded (a private one especially) shouldn't stay on disk after its project is deleted.
+// Only inside the repos folder, and only if no other project still uses the same copy.
+function removeCloneIfUnused(meta) {
+  if (!meta || meta.kind !== 'git' || !meta.root) return;
+  const root = path.resolve(meta.root), base = path.resolve(DIRS.repos) + path.sep;
+  if (!root.startsWith(base)) return;
+  const stillUsed = listProjects().some((p) => path.resolve(A.loadMeta(p.id)?.root || '') === root);
+  if (!stillUsed) fs.rmSync(root, { recursive: true, force: true });
+}
 route('POST', '/api/projects/:id/analyze', async (req, q, body, { id }) => {
   if (!A.loadMeta(id)) throw httpErr(404, 'No such project');
   const order = body?.provider ? [body.provider] : await orderFor('analysis', id, body?.scope || 'all');
@@ -236,6 +247,12 @@ route('GET', '/api/projects/:id/db/rows', async (req, q, body, { id }) => {
   try { return await dbview.rows(metaOr404(id), q.get('source'), q.get('table'), { limit: q.get('limit'), offset: q.get('offset') }); }
   catch (e) { throw httpErr(400, e.message); }
 });
+
+// ----- GitHub: connect, then pick one of your own repos (public or private) -----
+route('GET', '/api/github/status', async () => github.status());
+route('POST', '/api/github/connect', async (req, q, body) => github.connect(body?.token));
+route('POST', '/api/github/disconnect', async () => github.disconnect());
+route('GET', '/api/github/repos', async (req, q) => github.listRepos({ q: q.get('q') || '', refresh: q.get('refresh') === '1' }));
 
 route('POST', '/api/quit', async () => { runner.stopAll(); setTimeout(() => process.exit(0), 300); return { ok: true }; });
 
