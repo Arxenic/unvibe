@@ -513,3 +513,29 @@ svg.wires path.now{stroke:var(--acc);stroke-width:2;stroke-dasharray:5 4;animati
 #cmtToggle{font-size:12px;color:var(--mute);margin-left:10px}
 
 .strips{min-width:0}
+
+/* quiz: controls, feedback, deeper explanation */
+.qbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0 10px}
+.qbar .k{margin:0}
+.qbar .btn.sm{padding:3px 10px;font-size:12px}
+.qbar .btn:disabled{opacity:.4;cursor:not-allowed}
+.qbody{min-width:0}
+.qq{font-size:13.3px}
+.opts button:disabled{cursor:default}
+.opts button:disabled:not(.right){opacity:.55}
+.qfb{margin-top:8px;font-size:12.8px;line-height:1.55;padding:8px 12px;border-radius:6px;border:1px solid var(--line2);background:var(--panel2);max-width:900px}
+.qfb.ok{border-color:rgba(143,192,136,.35)}
+.qfb.ok>b{color:var(--ok)}
+.qfb.bad{border-color:rgba(228,107,94,.35)}
+.qfb.bad>b{color:var(--bad)}
+.whyw{margin-top:8px}
+.whyw>div{margin-top:4px;color:var(--mute)}
+.whyw .opt{color:var(--ink)}
+.whyw .opt::after{content:" → ";color:var(--dim)}
+.qdeep{margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}
+.qdeep p{margin:4px 0}
+.qdeep .k2{font:500 10.5px var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--acc);margin-right:6px}
+.qdeep .terms>div{margin-top:3px;color:var(--mute)}
+.qdeep .terms b{color:var(--ink);font-weight:600;margin-right:4px}
+.qact{display:flex;gap:16px;flex-wrap:wrap;margin-top:8px}
+.qfb .k,.qdeep .k,.whyw .k{margin:0 0 2px}

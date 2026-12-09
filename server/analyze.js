@@ -10,7 +10,7 @@ import { isExhausted } from './router.js';
 import fs from 'node:fs';
 import * as freeai from './freeai.js';
 import { projectCommands, generators, lineFacts, describe, dependencyFacts } from './setup.js';
-import { TOOLS, fileWhat, breakdown, toolOf, createsOf, packagesOf } from './glossary.js';
+import { TOOLS, fileWhat, breakdown, toolOf, createsOf, packagesOf, plainPackage } from './glossary.js';
 import { complexity, plan as tierPlan, TIERS, EFFORT_OUT } from './budget.js';
 export { complexity };
 
@@ -33,7 +33,7 @@ export const LESSON_SCHEMA = obj({
   overview: str,
   blocks: arr(obj({ startLine: int, endLine: int, title: str, what: str, why: str, ifRemoved: str, spec: str, typeIt: { type: 'boolean' }, related: arr(str) })),
   gapLines: arr(int),
-  quiz: arr(obj({ question: str, options: arr(str), answer: int, explain: str })),
+  quiz: arr(obj({ question: str, options: arr(str), answer: int, explain: str, whyWrong: arr(str), lines: arr(int) })),
 });
 
 const LEVEL_TEXT = {
@@ -63,7 +63,7 @@ Rules:
   typeIt: true for everything a person wrote, including config files and package lists (the learner learns by typing them). false only for machine-generated content (lock files, build output, base64, long generated data dumps). Those are filled in automatically.
 - Package lists (package.json, composer.json, requirements.txt): one block per package line (two or three only if they are clearly one thing, like react + react-dom). Use the "Package facts" given: say whether it is front end, back end or a developer tool, what the package is in one plain sentence, and where this app uses it (file names). In why, name the command that added it (for example "Added with npm install x" or "Added by npx shadcn add checkbox"), so the learner knows nobody types these lines by hand in real life. Explain other keys (scripts, name, type, autoload…) in plain words.
 - gapLines: the 15-30% most important lines to hide in "fill the gaps" mode (logic, conditions, data calls), never blank lines or closing brackets.
-- quiz: exactly 2 multiple-choice questions about why this code works the way it does in this app (not trivia). 3 options each, answer = index of the correct option, explain = one sentence.
+- quiz: exactly 3 multiple-choice questions about why this code works the way it does in this app (not trivia). 3 options each, answer = index of the correct option. explain = 2-3 plain sentences that teach: why the answer is right in THIS app, naming the lines and what would go wrong otherwise. whyWrong = one short sentence per option saying why that option is wrong (empty string for the correct one). lines = the line numbers the question is about.
 - Never invent code that isn't shown. Be accurate about the language and framework.`;
 
 // ---------------- jobs ----------------
@@ -151,26 +151,58 @@ export async function enrichCommandDetail(id, detail) {
   });
   return detail;
 }
-// Checkpoint questions for command lessons, built from the glossary: "What is package.json for?"
+// Checkpoint questions for command lessons, built from the glossary and the repo (no AI needed).
+// Returns the whole bank in a fixed shuffled order; the learner sees 3 at a time and can ask for more.
+// Every question says why the right answer is right and why each other option is wrong.
+const qid = (q) => 'q' + [...q].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7).toString(36);
 function commandQuiz(blocks, seedKey) {
   let seed = [...seedKey].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) >>> 0;
   const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32);
   const shuffle = (a) => a.map((x) => [rnd(), x]).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
-  const fileFacts = blocks.flatMap((b) => b.files || []);
-  const allFileWhats = ['package.json', 'composer.json', '.env', 'node_modules/', 'public/', 'src/pages/', 'routes/', 'database/migrations/', 'vendor/', 'tsconfig.json', 'index.html'].map(fileWhat);
-  const qs = [];
-  const ask = (question, right, pool) => {
-    const wrong = shuffle(pool.filter((w) => w && w !== right)).slice(0, 2);
+  const fileOf = (p) => ({ text: fileWhat(p), about: p });
+  const otherFiles = ['package.json', 'composer.json', '.env', 'node_modules/', 'public/', 'src/pages/', 'routes/', 'database/migrations/', 'vendor/', 'tsconfig.json', 'index.html', 'artisan', 'requirements.txt'].map(fileOf);
+  const toolOpts = Object.values(TOOLS).map((t) => ({ text: t.what, about: t.name }));
+  const qs = [], seen = new Set();
+  // right: { text, about, explain }, pool: [{ text, about }]
+  const ask = (question, right, pool, lines = []) => {
+    if (!right.text || seen.has(question)) return;
+    const wrong = shuffle(pool.filter((w) => w.text && w.text !== right.text && w.about !== right.about)).slice(0, 2);
     if (wrong.length < 2) return;
-    const options = shuffle([right, ...wrong]);
-    qs.push({ question, options, answer: options.indexOf(right), explain: right });
+    seen.add(question);
+    const opts = shuffle([right, ...wrong]);
+    qs.push({ id: qid(question), question, options: opts.map((o) => o.text), answer: opts.indexOf(right), explain: right.explain || right.text,
+      whyWrong: opts.map((o) => (o === right ? '' : `That describes ${o.about}, not this.`)), lines, source: 'unvibe' });
   };
-  const tool = blocks.find((b) => b.tool)?.tool;
-  if (tool) ask(`What is ${tool.name}?`, tool.what, Object.values(TOOLS).map((t) => t.what).filter((w) => w !== tool.what));
-  for (const f of shuffle(fileFacts).slice(0, 2)) ask(`What is ${f.path} for?`, f.what, allFileWhats);
-  if (qs.length < 2 && blocks.some((b) => b.parts?.[0]?.text === 'cd'))
-    ask('Why do you type cd before the next commands?', 'Commands run in the folder your terminal is in, so you move into the project folder first.', ['It downloads the project’s packages.', 'It creates a copy of the project.', 'It saves your work to GitHub.']);
-  return qs.slice(0, 3);
+  const lineOf = (pred) => blocks.filter(pred).map((b) => b.startLine);
+  // tools used in this lesson
+  for (const b of blocks) if (b.tool) {
+    const use = blocks.filter((x) => x.tool?.name === b.tool.name || x.parts?.[0]?.text?.includes(b.tool.name.toLowerCase()));
+    ask(`What is ${b.tool.name}?`, { text: b.tool.what, about: b.tool.name, explain: `${b.tool.what} In this project you use it on line ${b.startLine}: ${b.title.toLowerCase()}.` }, toolOpts, use.map((x) => x.startLine));
+  }
+  // files the commands create or change
+  for (const b of blocks) for (const f of b.files || []) {
+    const cmd = b.parts?.map((x) => x.text).join(' ') || '';
+    ask(`What is ${f.path} for?`, { text: f.what, about: f.path, explain: `${f.what} ${b.creates ? 'It is created by' : 'It is changed by'} the command on line ${b.startLine}${cmd ? ` (${cmd})` : ''}, so you never write it from scratch.` }, otherFiles, [b.startLine]);
+  }
+  // packages
+  const pkgs = blocks.flatMap((b) => (b.packages || []).map((p) => ({ ...p, line: b.startLine })));
+  const pkgOpts = pkgs.map((p) => ({ text: plainPackage(p.name), about: p.name })).filter((o) => o.text);
+  for (const p of pkgs) {
+    const t = plainPackage(p.name); if (!t) continue;
+    const side = p.dev ? 'a developer tool (used while building, not shipped to users)' : p.manager === 'composer' || p.manager === 'pip' ? 'a back-end package (it runs on the server)' : 'a JavaScript package';
+    ask(`What does ${p.name} do?`, { text: t, about: p.name, explain: `${t} It is ${side}, added on line ${p.line}. The package manager downloads it and writes it into the project’s package list for you.` }, pkgOpts, [p.line]);
+  }
+  // the commands themselves
+  const cmdOpts = blocks.map((b) => ({ text: b.what, about: `the “${b.title}” step` }));
+  for (const b of blocks) {
+    const cmd = b.parts?.map((x) => x.text).join(' ');
+    if (!cmd || cmd.length > 70) continue;
+    ask(`What does \`${cmd}\` do?`, { text: b.what, about: `the “${b.title}” step`, explain: `${b.what} ${b.why}` }, cmdOpts, [b.startLine]);
+  }
+  if (blocks.some((b) => b.parts?.[0]?.text === 'cd'))
+    ask('Why do you type cd before the next commands?', { text: 'Commands run in the folder your terminal is in, so you move into the project folder first.', about: 'cd', explain: 'A terminal always works inside one folder. Commands like npm install or php artisan look for the project’s files (package.json, artisan) in that folder, so you move into it first with cd (“change directory”).' },
+      [{ text: 'It downloads the project’s packages.', about: 'npm install / composer install' }, { text: 'It creates a copy of the project.', about: 'cp or git clone' }, { text: 'It saves your work to GitHub.', about: 'git push' }], lineOf((b) => b.parts?.[0]?.text === 'cd'));
+  return shuffle(qs);
 }
 
 export const WHO = new Proxy({ claude: 'Claude', codex: 'ChatGPT' }, { get: (t, k) => t[k] || freeai.byId(k)?.name });
@@ -419,7 +451,7 @@ async function explainLesson(id, lessonId, order, settings, { onNote, skip } = {
       .filter((b) => b.startLine <= last && b.endLine >= first).sort((x, y) => x.startLine - y.startLine);
     if (!blocks.length) { tried.push(`${WHO[provider]}: explained nothing`); continue; }
     const gapLines = [...new Set((d.gapLines || []).filter((n) => n >= first && n <= last && src.lines[n - first].trim().length > 2))];
-    const quiz = (d.quiz || []).filter((q) => q.options?.length >= 2 && q.answer >= 0 && q.answer < q.options.length).slice(0, 3);
+    const quiz = (d.quiz || []).filter((q) => q.options?.length >= 2 && q.answer >= 0 && q.answer < q.options.length).slice(0, 4);
     writeJSON(lessonFile(id, lessonId), { overview: d.overview, blocks, gapLines, quiz, provider, model: r.usage?.model || model || 'default', createdAt: new Date().toISOString(), tried });
     return { provider, blocks: blocks.length, tried };
   }
@@ -551,4 +583,95 @@ export function startReflect(id, lessonId, text, { order = [] } = {}) {
     fail(job, new Error('None of your AIs could check it. ' + tried.join(' · ')));
   })();
   return { job };
+}
+
+
+// --------------- quiz: question bank, more questions, deeper explanations ---------------
+export const QUIZ_CAP = 15; // most questions Unvibe will make for one part
+const quizStore = (id) => path.join(projectDir(id), 'quiz.json'); // { [lessonId]: { extra: [], detail: { [qid]: {...} } } }
+const withIds = (qs, src) => qs.map((q) => ({ ...q, id: q.id || qid(q.question), source: q.source || src }));
+export function quizBank(id, lid) {
+  const store = readJSON(quizStore(id), {})[lid] || {};
+  let base;
+  if (isCommandLesson(lid)) base = commandDetail(id, lid)?.quiz || [];
+  else base = withIds(readJSON(lessonFile(id, lid))?.quiz || [], 'ai');
+  const extra = withIds(store.extra || [], 'ai');
+  const ids = new Set(base.map((q) => q.id));
+  const all = [...base, ...extra.filter((q) => !ids.has(q.id))];
+  return { questions: all, details: store.detail || {}, canMore: !isCommandLesson(lid) && all.length < QUIZ_CAP, cap: QUIZ_CAP };
+}
+function saveQuizStore(id, lid, f) { const all = readJSON(quizStore(id), {}); all[lid] = f(all[lid] || {}); writeJSON(quizStore(id), all); }
+
+export const QUIZ_MORE_SCHEMA = obj({ questions: arr(obj({ question: str, options: arr(str), answer: int, explain: str, whyWrong: arr(str), lines: arr(int) })) });
+export const QUIZ_DETAIL_SCHEMA = obj({ detail: str, example: str, terms: arr(obj({ term: str, meaning: str })), whyWrong: arr(str) });
+const QUIZ_SYSTEM = `You are Unvibe, a patient senior developer teaching someone their own app's code. They learn by building, many have only "vibe coded" with AI.
+Write technically correct but simple English: short sentences, define any jargon the first time, refer to the learner's real code and line numbers.`;
+
+// Small AI job with fallback across the learner's AIs (same rules as explanations: caps, tiers, usage).
+function smallAIJob({ kind, id, lessonId, label, prompt, system, schema, order, outTokens, check, onData }) {
+  const settings = loadSettings();
+  const src = lessonSource(id, lessonId);
+  const cx = complexity(src.lesson, src.lines);
+  const job = newJob(kind, id, [label]);
+  (async () => {
+    step(job, 0);
+    const tried = [];
+    for (const provider of order) {
+      const pl = tierPlan(cx.tier, provider, settings);
+      if (!isFreeProvider(provider) && guardCap(provider, usage.estimate(provider, [{ inChars: prompt.length + system.length, outTokens, model: pl.model || 'sonnet' }]), settings)) { tried.push(`${WHO[provider]}: over your cap`); continue; }
+      job.steps[0].note = `${WHO[provider]}${pl.model ? ' · ' + pl.model : ''}…`;
+      const r = await callAI(provider, settings, { system: system + '\n' + (LEVEL_TEXT[settings.level] || ''), prompt, schema, model: pl.model, effort: pl.effort, maxOut: Math.max(pl.maxOut || 0, outTokens) });
+      usage.record({ provider, model: pl.model, task: kind, projectId: id, usage: r.usage });
+      if (r.usage?.limits && !isFreeProvider(provider)) usage.setSnapshot(provider, r.usage.limits);
+      if (!r.ok || !r.data || !check(r.data)) { tried.push(`${WHO[provider]}: ${short(r.error || 'unusable answer')}`); continue; }
+      job.result = onData(r.data, { provider, model: r.usage?.model || pl.model || null, tier: cx.tier });
+      step(job, 0, 'done', `by ${WHO[provider]}`); job.status = 'done';
+      return;
+    }
+    fail(job, new Error('None of your AIs could do it. ' + tried.join(' · ')));
+  })();
+  return { job };
+}
+function codeFor(id, lessonId) {
+  const src = lessonSource(id, lessonId);
+  const numbered = src.lines.map((l, i) => `${String(src.lesson.startLine + i).padStart(4)} | ${l}`).join('\n');
+  return { src, text: `App: ${loadAnalysis(id)?.summary || ''}\nLesson: ${src.lesson.title}\n${src.lesson.kind === 'commands' ? 'Terminal commands the developer ran' : 'File: ' + src.lesson.path}\n\n${numbered}` };
+}
+
+// 3 new questions that aren't in the bank yet.
+export function startQuizMore(id, lessonId, { order = [] } = {}) {
+  if (isCommandLesson(lessonId)) return { error: 'This part has a fixed set of questions.' };
+  if (!order.length) return { error: 'Connect an AI to get more questions.' };
+  const bank = quizBank(id, lessonId);
+  if (bank.questions.length >= QUIZ_CAP) return { error: `That’s the most questions Unvibe makes for one part (${QUIZ_CAP}). Use Back to see earlier ones.` };
+  const { src, text } = codeFor(id, lessonId);
+  const prompt = `${text}\n\nQuestions the learner already has (do NOT repeat or rephrase these):\n${bank.questions.map((q) => '- ' + q.question).join('\n') || '(none)'}\n\n` +
+    `Write 3 NEW multiple-choice questions about different parts or ideas in this code: why it is written this way, what happens if it changes, how it connects to the rest of the app. Not trivia. 3 options each, answer = index of the correct option. explain = 2-3 plain sentences that teach why the answer is right in this app, naming the lines. whyWrong = one short sentence per option (empty string for the correct one). lines = the line numbers (${src.lesson.startLine}-${src.lesson.startLine + src.lines.length - 1}) the question is about. If there is truly nothing new worth asking, return an empty list.`;
+  return smallAIJob({ kind: 'quiz', id, lessonId, label: 'Writing new questions', prompt, system: QUIZ_SYSTEM, schema: QUIZ_MORE_SCHEMA, order, outTokens: 1600,
+    check: (d) => Array.isArray(d.questions),
+    onData: (d) => {
+      const have = new Set(bank.questions.map((q) => q.question.trim().toLowerCase()));
+      const fresh = withIds(d.questions.filter((q) => q.options?.length >= 2 && q.answer >= 0 && q.answer < q.options.length && !have.has(q.question.trim().toLowerCase())), 'ai')
+        .slice(0, QUIZ_CAP - bank.questions.length);
+      saveQuizStore(id, lessonId, (st) => ({ ...st, extra: [...(st.extra || []), ...fresh] }));
+      return { questions: fresh, total: bank.questions.length + fresh.length, cap: QUIZ_CAP };
+    } });
+}
+
+// A deeper, still simple explanation of one question, with an example from the learner's code. Saved, so it's free the second time.
+export function startQuizExplain(id, lessonId, questionId, { order = [] } = {}) {
+  const bank = quizBank(id, lessonId);
+  const q = bank.questions.find((x) => x.id === questionId); if (!q) return { error: 'Question not found' };
+  if (bank.details[questionId]) return { cached: bank.details[questionId] };
+  if (!order.length) return { error: 'Connect an AI to get a deeper explanation.' };
+  const { text } = codeFor(id, lessonId);
+  const prompt = `${text}\n\nQuestion: ${q.question}\nOptions:\n${q.options.map((o, k) => `${k === q.answer ? '(correct) ' : ''}${o}`).join('\n')}\nShort explanation they already saw: ${q.explain}\n\n` +
+    `The learner wants to really understand this. Explain it more deeply but simply:\n- detail: 4-7 short sentences. Start from what the thing is, then how it works, then why this app needs it. Technically correct, no unexplained jargon.\n- example: one concrete example from THIS code (quote a line or name the line number) or a tiny realistic scenario in this app.\n- terms: 2-4 key words used above with a one-line meaning each.\n- whyWrong: one short plain sentence per option, in the same order, saying why that option is wrong in this code (empty string for the correct one).`;
+  return smallAIJob({ kind: 'quizexplain', id, lessonId, label: 'Explaining in more detail', prompt, system: QUIZ_SYSTEM, schema: QUIZ_DETAIL_SCHEMA, order, outTokens: 1000,
+    check: (d) => typeof d.detail === 'string' && d.detail.length > 20,
+    onData: (d, meta) => {
+      const out = { detail: d.detail, example: d.example, terms: (d.terms || []).slice(0, 5), whyWrong: (d.whyWrong || []).slice(0, q.options.length), ...meta };
+      saveQuizStore(id, lessonId, (st) => ({ ...st, detail: { ...(st.detail || {}), [questionId]: out } }));
+      return out;
+    } });
 }

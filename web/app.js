@@ -616,7 +616,19 @@ async function renderWork(lid) {
   if ($('#typeAnyway')) $('#typeAnyway').onclick = () => { $('#skipbar').remove(); $('.wb-mid').classList.remove('withcmd'); $('#ed').focus(); };
   const ow = { attempts: L.reflections || [], draft: '', busy: false, err: '' };
   const autoLines = (d) => d ? d.blocks.filter((b) => b.typeIt === false).flatMap((b) => Array.from({ length: b.endLine - b.startLine + 1 }, (_, k) => b.startLine + k)) : [];
-  const quizState = {};
+  // ---- quiz: a bank of questions shown 3 at a time; New questions / Back / Reset; answers kept per question ----
+  let bank = L.quiz || { questions: [], details: {}, canMore: false };
+  const QK = `${key}:quiz`;
+  const qsave = () => localStorage.setItem(QK, JSON.stringify(QZ));
+  let QZ; try { QZ = JSON.parse(localStorage.getItem(QK) || 'null'); } catch { QZ = null; }
+  if (!QZ || !Array.isArray(QZ.set)) QZ = { set: [], history: [], seen: [], answers: {} };
+  const qById = (i) => bank.questions.find((q) => q.id === i);
+  function ensureSet() {
+    QZ.set = QZ.set.filter(qById);
+    if (!QZ.set.length && bank.questions.length) { QZ.set = bank.questions.slice(0, 3).map((q) => q.id); QZ.seen = [...new Set([...QZ.seen, ...QZ.set])]; qsave(); }
+  }
+  ensureSet();
+  let quizBusy = '';
   let saveT;
   const keyFor = (m) => (m === 'copy' ? key : `${key}:${m}`); // each mode keeps its own typing
   const savedGaps = (() => { try { return JSON.parse(localStorage.getItem(`${key}:gapset`) || 'null'); } catch { return null; } })();
@@ -691,8 +703,9 @@ async function renderWork(lid) {
   function renderCheck() {
     const ck = $('#ck'); if (!ck || !ED) return;
     const typedDone = ED.typed === ED.target;
-    const quiz = detail?.quiz || [];
-    const allQuiz = quiz.every((_, i) => quizState[i]);
+    ensureSet();
+    const quiz = QZ.set.map(qById).filter(Boolean);
+    const allQuiz = quiz.every((q) => QZ.answers[q.id]?.right);
     const finished = typedDone && allQuiz && !!detail;
     if (finished && !p.progress[lesson.id]?.done) {
       p.progress[lesson.id] = { done: true };
@@ -703,19 +716,85 @@ async function renderWork(lid) {
       <div class="tasktyped ${typedDone ? 'done' : ''}" title="This fills up by itself as you type. You don’t need to click it.">
         <div>${typedDone ? '✓ You typed every line' : readOnly ? 'Optional here: type it for practice, or use “Mark as read” above' : `To finish this lesson, type every line${lesson.kind === 'commands' ? ' (every command)' : ''}${detail && quiz.length ? ' and answer the questions below' : ''}`}<span class="q"> · ${pctTyped}% typed</span></div>
         <div class="tbar"><i style="width:${pctTyped}%"></i></div></div>
-      ${detail ? quiz.map((q, i) => `<div class="ck ${quizState[i] ? 'done' : ''}"><span class="b qn" title="${quizState[i] ? 'Answered' : 'Pick an answer below'}">${quizState[i] ? '✓' : i + 1}</span><div><div>${esc(q.question)}</div>
-        <div class="opts" data-q="${i}">${q.options.map((o, k) => `<button data-k="${k}" class="${quizState[i] && k === q.answer ? 'right' : ''}">${esc(o)}</button>`).join('')}</div><div class="fb" id="fb${i}">${quizState[i] ? esc(q.explain) : ''}</div></div></div>`).join('')
+      ${quiz.length ? quizBar() + quiz.map((q, i) => questionHtml(q, i)).join('')
         : readOnly ? '' : `<div class="q" style="font-size:12.8px">Checkpoint questions appear after you press “Explain this part”.</div>`}
       <div class="sub" style="margin-top:10px">Optional: <button class="link" id="toOw">explain it in your own words</button> and get a rating out of 10.</div>`;
     const to = $('#toOw'); if (to) to.onclick = () => showBottom('ow');
     renderOw();
-    $$('.opts', ck).forEach((o) => o.onclick = (e) => {
-      const b = e.target.closest('button'); if (!b) return;
-      const i = +o.dataset.q, q = quiz[i], k = +b.dataset.k;
-      if (k === q.answer) { quizState[i] = true; renderCheck(); }
-      else { $$('button', o).forEach((x) => x.classList.remove('wrong')); b.classList.add('wrong'); $('#fb' + i).textContent = 'Not quite. Look at the code again and try another answer.'; }
-    });
+    bindQuiz(quiz);
   }
+  function quizBar() {
+    const left = bank.questions.filter((q) => !QZ.seen.includes(q.id)).length;
+    const canNew = left > 0 || bank.canMore;
+    return `<div class="qbar"><span class="k">Questions</span><span class="sub">set ${QZ.history.length + 1} · ${QZ.seen.length} of ${bank.questions.length}${bank.canMore ? '+' : ''} seen</span>
+      <button class="btn sm" id="qNew" ${canNew && !quizBusy ? '' : 'disabled'} title="${canNew ? 'Swap in different questions' : 'No more new questions for this part'}">${quizBusy === 'more' ? 'Writing new questions…' : '⟳ New questions'}</button>
+      <button class="btn sm" id="qBack" ${QZ.history.length ? '' : 'disabled'} title="Go back to the previous questions">↶ Back</button>
+      <button class="btn sm" id="qReset" title="Clear your answers and start this set again">Reset answers</button>
+      ${!canNew ? '<span class="sub">No more new questions for this part.</span>' : ''}</div>`;
+  }
+  function questionHtml(q, i) {
+    const a = QZ.answers[q.id] || { tried: [] };
+    const tick = (s) => esc(s || '').replace(/`([^`]+)`/g, '<span class="mono">$1</span>');
+    const lastWrong = !a.right && a.tried.length ? a.tried[a.tried.length - 1] : null;
+    const linesLink = q.lines?.length ? `<button class="link" data-line="${q.lines[0]}">See line${q.lines.length > 1 ? 's' : ''} ${q.lines.slice(0, 4).join(', ')}${q.lines.length > 4 ? '…' : ''}</button>` : '';
+    const det = bank.details[q.id];
+    const why = (k) => q.whyWrong?.[k] || det?.whyWrong?.[k] || '';
+    const hasWhy = q.options.some((_, k) => k !== q.answer && why(k));
+    return `<div class="ck ${a.right ? 'done' : ''}"><span class="b qn" title="${a.right ? 'Answered' : 'Pick an answer below'}">${a.right ? '✓' : i + 1}</span><div class="qbody"><div class="qq">${tick(q.question)}</div>
+      <div class="opts" data-q="${q.id}">${q.options.map((o, k) => `<button data-k="${k}" class="${a.right && k === q.answer ? 'right' : a.tried.includes(k) ? 'wrong' : ''}" ${a.right ? 'disabled' : ''}>${tick(o)}</button>`).join('')}</div>
+      ${lastWrong != null ? `<div class="qfb bad"><b>Not that one.</b> ${why(lastWrong) ? tick(why(lastWrong)) + ' Try another answer.' : 'Try another answer.'}
+        <div class="qact">${!why(lastWrong) && !det ? `<button class="link" data-deep="${q.id}">${quizBusy === q.id ? 'Explaining…' : 'Explain why'}</button>` : ''}<button class="link" data-show="${q.id}">Show me the answer</button></div></div>` : ''}
+      ${a.right ? `<div class="qfb ok"><b>${a.tried.length ? 'Got it.' : 'Right.'}</b> ${tick(q.explain)}
+        ${hasWhy ? `<div class="whyw"><div class="k">Why not the others</div>${q.options.map((o, k) => k === q.answer || !why(k) ? '' : `<div><span class="opt">${tick(o.length > 70 ? o.slice(0, 68) + '…' : o)}</span> ${tick(why(k))}</div>`).join('')}</div>` : ''}
+        ${det ? `<div class="qdeep"><div class="k">In more detail</div><p>${tick(det.detail)}</p>${det.example ? `<p><span class="k2">Example from your code</span> ${tick(det.example)}</p>` : ''}${det.terms?.length ? `<div class="terms">${det.terms.map((t) => `<div><b>${tick(t.term)}</b> ${tick(t.meaning)}</div>`).join('')}</div>` : ''}<div class="sub" style="font-size:11px">by ${esc(NAME[det.provider] || det.provider || '')}${det.model ? ' · ' + esc(det.model) : ''}</div></div>` : ''}
+        <div class="qact">${det ? '' : `<button class="link" data-deep="${q.id}">${quizBusy === q.id ? 'Explaining…' : 'Explain this in more detail'}</button>`}${linesLink}<button class="link" data-own="${q.id}">Explain it in your own words</button></div></div>` : ''}
+      </div></div>`;
+  }
+  function bindQuiz(quiz) {
+    const ck = $('#ck');
+    $$('.opts', ck).forEach((o) => o.onclick = (e) => {
+      const b = e.target.closest('button'); if (!b || b.disabled) return;
+      const q = qById(o.dataset.q), k = +b.dataset.k;
+      const a = (QZ.answers[q.id] ||= { tried: [] });
+      if (k === q.answer) a.right = true; else if (!a.tried.includes(k)) a.tried.push(k); else a.tried = [...a.tried.filter((x) => x !== k), k];
+      qsave(); renderCheck();
+    });
+    $$('[data-show]', ck).forEach((b) => b.onclick = () => { const a = QZ.answers[b.dataset.show]; a.right = true; a.shown = true; qsave(); renderCheck(); });
+    $$('[data-line]', ck).forEach((b) => b.onclick = () => { const n = +b.dataset.line; ED.inspect = n; ED.renderAll(); ED.rows[n - lesson.startLine]?.scrollIntoView({ block: 'center' }); renderExplain(n); });
+    $$('[data-own]', ck).forEach((b) => b.onclick = () => { const q = qById(b.dataset.own); ow.retry = true; ow.draft = `${q.question.replace(/`/g, '')}\n`; showBottom('ow'); renderOw(); });
+    $$('[data-deep]', ck).forEach((b) => b.onclick = async () => {
+      const qid = b.dataset.deep; quizBusy = qid; renderCheck();
+      try {
+        const r = await api('POST', `/api/projects/${p.meta.id}/lessons/${lesson.id}/quiz/explain`, { qid });
+        if (r.cached) { bank.details[qid] = r.cached; quizBusy = ''; return renderCheck(); }
+        const j = await waitJob(r.job.id);
+        if (j.status === 'done') bank.details[qid] = j.result; else toast(j.error || 'Couldn’t explain it.');
+      } catch (e) { toast(e.message); }
+      quizBusy = ''; renderCheck();
+    });
+    const nb = $('#qNew'); if (nb) nb.onclick = async () => {
+      let fresh = bank.questions.filter((q) => !QZ.seen.includes(q.id));
+      if (!fresh.length && bank.canMore) {
+        quizBusy = 'more'; renderCheck();
+        try {
+          const r = await api('POST', `/api/projects/${p.meta.id}/lessons/${lesson.id}/quiz/more`, {});
+          const j = await waitJob(r.job.id);
+          if (j.status === 'done') { bank.questions.push(...j.result.questions); bank.canMore = j.result.questions.length > 0 && j.result.total < j.result.cap; if (!j.result.questions.length) toast('No more new questions for this part.'); }
+          else toast(j.error || 'Couldn’t write new questions.');
+        } catch (e) { toast(e.message); bank.canMore = !/most questions/.test(e.message) && bank.canMore; if (/most questions/.test(e.message)) bank.canMore = false; }
+        quizBusy = '';
+        fresh = bank.questions.filter((q) => !QZ.seen.includes(q.id));
+      }
+      if (!fresh.length) { toast('No more new questions for this part.'); return renderCheck(); }
+      QZ.history.push(QZ.set);
+      QZ.set = fresh.sort(() => Math.random() - 0.5).slice(0, 3).map((q) => q.id);
+      QZ.seen = [...new Set([...QZ.seen, ...QZ.set])];
+      qsave(); renderCheck();
+    };
+    const bb = $('#qBack'); if (bb) bb.onclick = () => { const prev = QZ.history.pop(); if (prev) { QZ.set = prev; qsave(); renderCheck(); } };
+    const rb = $('#qReset'); if (rb) rb.onclick = () => { for (const i of QZ.set) delete QZ.answers[i]; qsave(); renderCheck(); };
+  }
+  async function waitJob(jid) { for (;;) { const j = await api('GET', `/api/jobs/${jid}`); if (j.status !== 'running') return j; await new Promise((r) => setTimeout(r, 1200)); } }
   function showBottom(which) {
     $$('.btabs [data-bt]').forEach((b) => b.classList.toggle('on', b.dataset.bt === which));
     $('#ck').hidden = which !== 'ck'; $('#owp').hidden = which !== 'ow';
@@ -787,7 +866,7 @@ async function renderWork(lid) {
       const r = await api('POST', `/api/projects/${p.meta.id}/lessons/${lesson.id}/explain`, { force });
       pollJob(r.job.id, $('#ex'), async () => {
         const L2 = await api('GET', `/api/projects/${p.meta.id}/lessons/${lesson.id}`);
-        detail = L2.detail; p.explained[lesson.id] = true;
+        detail = L2.detail; p.explained[lesson.id] = true; bank = L2.quiz || bank;
         ED.setAux({ auto: autoLines(detail), gaps: detail.gapLines });
         setModesEnabled(); refreshState();
       });

@@ -142,7 +142,19 @@ route('GET', '/api/projects/:id/lessons/:lid', async (req, q, body, { id, lid })
   const order = router.byTier(await orderFor('lesson').catch(() => []), cx.tier, chars, loadSettings());
   const facts = await A.lessonFacts(id, src).catch(() => null);
   const budget = { ...cx, explain: A.budgetFor(order[0], cx.tier, A.lessonCalls(chars, cx.tier, order[0])), reflect: A.budgetFor(order[0], cx.tier, A.reflectCalls(chars, cx.tier, order[0])) };
-  return { ...src, detail, facts, reflections: A.reflections(id, lid), order, budget, estimate: detail ? null : estimateFor(order[0], A.lessonCalls(chars, cx.tier, order[0])) };
+  return { ...src, detail, facts, reflections: A.reflections(id, lid), quiz: A.quizBank(id, lid), order, budget, estimate: detail ? null : estimateFor(order[0], A.lessonCalls(chars, cx.tier, order[0])) };
+});
+route('POST', '/api/projects/:id/lessons/:lid/quiz/more', async (req, q, body, { id, lid }) => {
+  const src = A.lessonSource(id, lid); if (!src) throw httpErr(404, 'No such lesson');
+  const r = A.startQuizMore(id, lid, { order: router.byTier(await orderFor('lesson').catch(() => []), A.complexity(src.lesson, src.lines).tier, src.lines.join('\n').length, loadSettings()) });
+  if (r.error) throw httpErr(409, r.error);
+  return { job: r.job };
+});
+route('POST', '/api/projects/:id/lessons/:lid/quiz/explain', async (req, q, body, { id, lid }) => {
+  const src = A.lessonSource(id, lid); if (!src) throw httpErr(404, 'No such lesson');
+  const r = A.startQuizExplain(id, lid, String(body?.qid || ''), { order: router.byTier(await orderFor('lesson').catch(() => []), A.complexity(src.lesson, src.lines).tier, src.lines.join('\n').length, loadSettings()) });
+  if (r.error) throw httpErr(409, r.error);
+  return r.cached ? { cached: r.cached } : { job: r.job };
 });
 route('POST', '/api/projects/:id/lessons/:lid/reflect', async (req, q, body, { id, lid }) => {
   const src = A.lessonSource(id, lid); if (!src) throw httpErr(404, 'No such lesson');
