@@ -1,4 +1,5 @@
 import { GhostEditor } from './editor.js';
+import { functionAt, lineLabel } from './lessonview.js';
 import { renderApp, renderLive, stopLivePolling } from './live.js';
 
 const TOKEN = document.querySelector('meta[name=unvibe-token]').content;
@@ -883,6 +884,24 @@ async function renderWork(lid) {
       ${b.packages?.length ? `<section><div class="k">${b.packages.length > 1 ? 'The packages' : 'The package'}</div><div class="wbw">${b.packages.map((x) => `<div><span class="mono">${esc(x.name)}</span>${x.side ? ` <span class="pside s-${esc(x.side.replace(/\W+/g, '-'))}">${esc(SIDE[x.side] || x.side)}${x.dev ? ' · dev only' : ''}</span>` : ''}
           <p>${x.what ? esc(x.what) : '<span class="sub">No description from the package store.</span>'}${x.usedIn?.length ? `<br><span class="sub">Used in ${x.usedIn.map((u) => `<span class="mono">${esc(u)}</span>`).join(', ')}</span>` : ''}</p></div>`).join('')}</div></section>` : ''}`;
   }
+  // "What is this function for": shown while the cursor is inside a function the explanation described.
+  // The purpose and what it changes stay visible; inputs, result and callers fold away so the block explanation below stays in view.
+  // Remembers whether "Inputs, result, used by" was opened, for as long as the same function stays selected.
+  // Typing re-renders the panel on every keystroke, so without this the fold would snap shut each time.
+  let fmoreKey = '', fmoreOpen = false;
+  function functionCard(f, kind) {
+    if (!f || kind === 'commands') return '';
+    const key = `${f.name}:${f.startLine}-${f.endLine}`;
+    if (key !== fmoreKey) { fmoreKey = key; fmoreOpen = false; }
+    const none = (v) => (!v || /^(none|nothing|n\/a|-)\.?$/i.test(v.trim()) ? '' : v);
+    const row = (k, v) => (v ? `<div class="fr"><span class="k">${k}</span><span>${esc(v)}</span></div>` : '');
+    const ins = f.inputs?.length ? `<div class="fr"><span class="k">Takes</span><ul>${f.inputs.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>` : '';
+    const by = f.calledBy?.length ? `<div class="fr"><span class="k">Used by</span><span>${f.calledBy.map((c) => `<span class="mono">${esc(c)}</span>`).join(', ')}</span></div>` : '';
+    const more = ins + row('Gives back', f.returns) + by;
+    return `<section class="fncard"><div class="fh"><span class="mono fname">${esc(f.name)}</span><span class="ex-lines">${lineLabel(f.startLine, f.endLine)}</span></div>
+      <p class="fp"><span class="k">What it is for</span>${esc(f.purpose)}</p>${row('Changes outside itself', none(f.sideEffects))}
+      ${more ? `<details class="fmore"${fmoreOpen ? ' open' : ''}><summary>Inputs, result, used by</summary>${more}</details>` : ''}</section>`;
+  }
   function renderExplain(n) {
     const ex = $('#ex');
     const fc = factCard(n);
@@ -900,11 +919,14 @@ async function renderWork(lid) {
       return;
     }
     const b = blockFor(n);
+    const fnc = functionAt(detail.functions, n);
+    ED?.markRanges(b ? [b.startLine, b.endLine] : null, fnc ? [fnc.startLine, fnc.endLine] : null);
     if (!b) { ex.innerHTML = `<p class="ov">${esc(detail.overview)}</p>`; return; }
     const hid = ED && ED.hidden(n);
     const related = (b.related || []).map((r) => { const l = an.lessons.find((x) => x.path === r || x.path.endsWith('/' + r)); return l ? `<a href="#/p/${p.meta.id}/l/${l.id}">${esc(r)}</a>` : `<span>${esc(r)}</span>`; }).join('');
     ex.innerHTML = `${n === lesson.startLine || n === ED?.curLine() && ED.typed.length < 3 ? `<p class="ov">${esc(detail.overview)}</p>` : ''}
-      <div class="ex-lines">${b.startLine === b.endLine ? `line ${b.startLine}` : `lines ${b.startLine}–${b.endLine}`}${b.typeIt === false ? ' · filled in for you' : ''}</div><h3>${esc(b.title)}</h3>
+      ${functionCard(fnc, lesson.kind)}
+      <div class="ex-lines">${lineLabel(b.startLine, b.endLine)}${b.typeIt === false ? ' · filled in for you' : ''}</div><h3>${esc(b.title)}</h3>
       ${ED && ED.mode !== 'copy' && b.typeIt !== false ? `<div class="spec"><div class="k">Write this</div>${esc(b.spec)}${hid ? `<div style="margin-top:6px"><button class="link" id="peek">Show me line ${n}</button></div>` : ''}</div>` : ''}
       <section><div class="k">What it does</div><p>${esc(b.what)}</p></section>
       ${cmdExtras(b)}
@@ -913,6 +935,7 @@ async function renderWork(lid) {
       ${lesson.kind === 'commands' && b.parts?.length > 1 ? `<details class="wbwd"><summary>What each part of the command means</summary><div class="wbw">${b.parts.map((x) => `<div><span class="mono">${esc(x.text)}</span><p>${esc(x.what).replace(/`([^`]+)`/g, '<span class="mono">$1</span>')}</p></div>`).join('')}</div></details>` : ''}
       ${related ? `<section><div class="k">Connected to</div><div class="links">${related}</div></section>` : ''}${fc}`;
     const pk = $('#peek'); if (pk) pk.onclick = () => ED.reveal(n);
+    const fm = ex.querySelector('details.fmore'); if (fm) fm.ontoggle = () => { fmoreOpen = fm.open; };
   }
   function renderCheck() {
     const ck = $('#ck'); if (!ck || !ED) return;
