@@ -45,6 +45,25 @@ test('isInside is not fooled by a shared prefix', () => {
   assert.equal(isInside('/a', '/a/b'), false);
 });
 
+test('markersIn ignores inherited names: a folder called "constructor" is not a marker', () => {
+  assert.deepEqual(markersIn(['constructor', 'toString', '__proto__', 'hasOwnProperty']), []);
+  assert.deepEqual(markersIn(['constructor', 'go.mod']), ['Go']);
+});
+
+test('labelFor says so when the count stopped early', () => {
+  assert.equal(labelFor(['Node'], 0, true), 'No code files in the first few folders');
+  assert.equal(labelFor(['Node'], 4, true), '4+ code files');
+  assert.equal(labelFor(['Node'], 0, false), 'No code files found');
+});
+
+test('isInside is case-exact by default (Linux) and ignores case only when asked (Windows, macOS)', () => {
+  assert.equal(isInside('/home/me/code/app', '/home/me/Code'), false);
+  assert.equal(isInside('/home/me/code/app', '/home/me/Code', true), true);
+  assert.equal(isInside('/home/me/Code/app', '/home/me/Code'), true);
+  assert.equal(forbiddenRoot('/Usr/local', '/home/me', 'linux'), false); // different folder on Linux
+  assert.equal(forbiddenRoot('/Usr/local', '/home/me', 'darwin'), true);
+});
+
 test('pretty shortens the home folder only', () => {
   assert.equal(pretty('/Users/me/Projects/app', '/Users/me'), '~/Projects/app');
   assert.equal(pretty('/Users/me', '/Users/me'), '~');

@@ -310,6 +310,7 @@ function bindLocal() {
   const fillFrom = (p) => {
     $('#src').value = p.path;
     if (p.hasCode) note(`<b>${esc(p.name)}</b>: ${esc(kinds(p))} project, ${esc(p.label)}. Scanning only reads it; nothing leaves this computer until you start the AI.`);
+    else if (p.incomplete) note(`<b>${esc(p.name)}</b>: no code files turned up in the first few folders, but Unvibe didn’t look deeper (or couldn’t open some folders), so it may still have code. You can scan it to find out.`, true);
     else note(`<b>${esc(p.name)}</b> has no code files in it, so there is little to learn from. You can still scan it, or pick another folder.`, true);
     $('#scanBtn').focus();
   };
@@ -368,14 +369,14 @@ function bindLocal() {
   function drawList() {
     const out = $('#lcResults'); if (!out) return;
     if (!projects.length) { out.innerHTML = ran && !blocked.length ? '<div class="sub" style="padding:10px 0">No code projects found there. Try another folder.</div>' : ''; return; }
-    out.innerHTML = `<div class="sub" style="margin:10px 0 6px">${projects.length} project${projects.length === 1 ? '' : 's'}${truncated ? ' (stopped early; there may be more)' : ''}, recently changed first</div>
+    out.innerHTML = `<div class="sub" style="margin:10px 0 6px">${projects.length} project${projects.length === 1 ? '' : 's'}${truncated ? ' (stopped early; there may be more)' : ''}, most recently active first</div>
       ${projects.length > 8 ? '<input id="lcQ" class="ghq" placeholder="Search these projects" spellcheck="false" autocomplete="off" aria-label="Search these projects">' : ''}
       <div class="ghlist" id="lcList" role="listbox" aria-label="Projects on this computer"></div>`;
     const draw = () => {
       const q = ($('#lcQ')?.value || '').trim().toLowerCase();
       const shown = projects.map((p, i) => [p, i]).filter(([p]) => !q || p.name.toLowerCase().includes(q) || p.shown.toLowerCase().includes(q));
       $('#lcList').innerHTML = shown.length ? shown.map(([p, i]) => `<button class="ghrow" role="option" aria-selected="false" data-i="${i}">
-          <span class="gn"><span class="mono">${esc(p.name)}</span><span class="gb ${p.hasCode ? '' : 'dim'}">${p.hasCode ? esc(kinds(p)) : 'No code'}</span></span>
+          <span class="gn"><span class="mono">${esc(p.name)}</span><span class="gb ${p.hasCode ? '' : 'dim'}">${p.hasCode ? esc(kinds(p)) : p.incomplete ? 'Not sure' : 'No code'}</span></span>
           <span class="gs">${esc(p.shown)} · ${esc(p.label)}</span></button>`).join('') : '<div class="sub" style="padding:10px">No project matches that.</div>';
     };
     draw();

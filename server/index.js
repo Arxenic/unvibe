@@ -267,8 +267,9 @@ route('POST', '/api/local/roots', async (req, q, body) => (body?.remove ? local.
 route('POST', '/api/local/find', async () => local.findApproved());
 route('POST', '/api/local/browse', async () => local.browse());
 route('POST', '/api/local/inspect', async (req, q, body) => {
-  if (!local.allowed(body?.path)) throw httpErr(403, 'Choose that folder from the list or the folder dialog first.');
-  return local.describe(body.path);
+  const dir = local.authorize(body?.path); // the real location, so what is checked is what is opened
+  if (!dir) throw httpErr(403, 'Choose that folder from the list or the folder dialog first.');
+  return local.describe(dir);
 });
 
 route('POST', '/api/quit', async () => { runner.stopAll(); setTimeout(() => process.exit(0), 300); return { ok: true }; });

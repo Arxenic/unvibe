@@ -116,3 +116,54 @@ test('folders the system will not let us open are reported, not silently empty',
     }
   } finally { fs.chmodSync(locked, 0o755); }
 });
+
+test('a symlink inside an approved folder cannot reach a folder outside it', () => {
+  if (process.platform === 'win32') return;
+  fs.symlinkSync(P('Documents/taxes'), P('Projects/sneaky-link'), 'dir');
+  assert.equal(local.authorize(P('Projects/sneaky-link')), null); // really Documents/taxes, which is not approved
+  assert.equal(local.allowed(P('Projects/sneaky-link')), false);
+  assert.ok(local.authorize(P('Projects/app1'))); // ordinary folders still work
+  assert.ok(!local.find([P('Projects')]).projects.some((p) => p.name === 'sneaky-link')); // the finder does not follow links either
+});
+
+test('authorize returns the real location, so what is checked is what is opened', () => {
+  const r = local.authorize(P('Projects/app1'));
+  assert.equal(r, fs.realpathSync.native(P('Projects/app1')));
+});
+
+test('code buried deeper than the count looks is "not sure", not "no code"', () => {
+  w('Projects/deep-one/package.json', '{}'); w('Projects/deep-one/a/b/c/d/e/main.js');
+  const i = local.inspect(P('Projects/deep-one'));
+  assert.equal(i.hasCode, false); assert.equal(i.incomplete, true);
+  assert.equal(i.label, 'No code files in the first few folders');
+  const empty = local.inspect(P('Projects/empty-proj'));
+  assert.equal(empty.hasCode, false); assert.equal(empty.incomplete, false); // truly empty: said plainly
+  const ok = local.inspect(P('Projects/app1'));
+  assert.equal(ok.incomplete, false); // code found, so the exact count is not in doubt
+});
+
+test('an unreadable folder inside a project makes the count "not sure"', () => {
+  if (process.platform === 'win32' || (process.getuid && process.getuid() === 0)) return;
+  w('Projects/half-locked/package.json', '{}'); fs.mkdirSync(P('Projects/half-locked/src')); fs.chmodSync(P('Projects/half-locked/src'), 0o000);
+  try { const i = local.inspect(P('Projects/half-locked')); assert.equal(i.hasCode, false); assert.equal(i.incomplete, true); }
+  finally { fs.chmodSync(P('Projects/half-locked/src'), 0o755); }
+});
+
+test('recent activity counts the last Git commit, not only the folder date', () => {
+  w('Projects/old-folder/package.json', '{}'); w('Projects/old-folder/.git/index'); w('Projects/old-folder/.git/logs/HEAD');
+  w('Projects/quiet-folder/package.json', '{}');
+  const t = (s) => new Date(s);
+  fs.utimesSync(P('Projects/old-folder'), t('2020-01-01'), t('2020-01-01')); // folder date is old...
+  fs.utimesSync(P('Projects/quiet-folder'), t('2024-01-01'), t('2024-01-01'));
+  fs.utimesSync(P('Projects/old-folder/.git/logs/HEAD'), t('2026-12-01'), t('2026-12-01')); // ...but it was committed to recently
+  const names = local.find([P('Projects')]).projects.map((p) => p.name);
+  assert.ok(names.indexOf('old-folder') < names.indexOf('quiet-folder'));
+});
+
+test('the finder agrees with the scanner about which file types are code', async () => {
+  const { LANG } = await import('../server/scan.js');
+  const { isCodeFile } = await import('../server/localfmt.js');
+  const notCode = new Set(['JSON', 'YAML', 'TOML', 'Markdown', 'MDX', 'Env', 'XML']);
+  const missing = Object.entries(LANG).filter(([, lang]) => !notCode.has(lang)).map(([ext]) => ext).filter((ext) => !isCodeFile('x.' + ext));
+  assert.deepEqual(missing, []);
+});

@@ -21,9 +21,14 @@ const err = (status, message) => Object.assign(new Error(message), { status });
 const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 const ls = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }); } catch { return null; } };
 
-// Paths the server itself has offered or been given by the folder dialog. Only these can be approved.
+// Windows and macOS ignore case in paths; Linux does not (~/Code and ~/code can be different folders).
+const CI = process.platform !== 'linux';
+// The real location of a path, with symlinks followed, so a link inside an approved folder cannot reach a folder that is not.
+const real = (p) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
+
+// Paths the server itself has offered or been given by the folder dialog (by real location). Only these can be approved.
 const offered = new Set();
-const key = (p) => path.resolve(p);
+const key = (p) => real(p);
 const offer = (p) => { offered.add(key(p)); return p; };
 
 const approvedRoots = () => (readJSON(FILE, { roots: [] }).roots || []).filter((r) => typeof r === 'string' && isDir(r));
@@ -43,8 +48,8 @@ export function addRoot(p) {
   if (!offered.has(key(p))) throw err(403, 'Choose that folder from the list or the folder dialog first.');
   if (forbiddenRoot(p, USER_HOME, process.platform)) throw err(400, 'That folder is too broad or is a system folder. Pick the folder your projects are in.');
   const cur = approvedRoots();
-  if (cur.some((r) => isInside(p, r))) return roots(); // already covered by a folder you approved
-  writeJSON(FILE, { roots: [...cur.filter((r) => !isInside(r, p)), path.resolve(p)] }); // a broader folder replaces narrower ones
+  if (cur.some((r) => isInside(key(p), key(r), CI))) return roots(); // already covered by a folder you approved
+  writeJSON(FILE, { roots: [...cur.filter((r) => !isInside(key(r), key(p), CI)), path.resolve(p)] }); // a broader folder replaces narrower ones
   return roots();
 }
 
@@ -53,29 +58,42 @@ export function removeRoot(p) {
   return roots();
 }
 
-// Is this path inside a folder the learner approved, or one the server handed out?
-export const allowed = (p) => typeof p === 'string' && path.isAbsolute(p) && (offered.has(key(p)) || approvedRoots().some((r) => isInside(key(p), r)));
+// If this path is (really) a folder the server handed out, or inside one the learner approved, returns its real
+// location; otherwise null. Callers must use the returned path, so what is checked is what is opened.
+export function authorize(p) {
+  if (typeof p !== 'string' || !path.isAbsolute(p)) return null;
+  const r = real(p);
+  return offered.has(r) || approvedRoots().some((root) => isInside(r, real(root), CI)) ? r : null;
+}
+export const allowed = (p) => authorize(p) !== null;
 
 // Looks at one folder: what kind of project, and whether there is code in it (bounded walk, names only).
 export function inspect(dir) {
   const top = ls(dir);
   if (!top) throw err(400, 'Unvibe can’t open that folder. On a Mac, you may need to allow it in System Settings → Privacy & Security → Files and Folders.');
   const markers = markersIn(top.map((e) => e.name));
-  let code = 0, seen = 0;
+  let code = 0, seen = 0, cut = false; // cut: the count stopped early (too deep, too many entries, or a folder would not open)
   const walk = (d, depth) => {
-    const ents = d === dir ? top : ls(d); if (!ents) return;
+    const ents = d === dir ? top : ls(d); if (!ents) { cut = true; return; }
     for (const e of ents) {
-      if (++seen > 2000 || code >= MAX_FILES_COUNTED) return;
-      if (e.isDirectory()) { if (depth < 3 && !e.name.startsWith('.') && !SKIP_NAMES.has(e.name)) walk(path.join(d, e.name), depth + 1); }
-      else if (e.isFile() && isCodeFile(e.name)) code++;
+      if (++seen > 2000) { cut = true; return; }
+      if (code >= MAX_FILES_COUNTED) return;
+      if (e.isDirectory()) {
+        if (e.name.startsWith('.') || SKIP_NAMES.has(e.name)) continue;
+        if (depth < 3) walk(path.join(d, e.name), depth + 1); else cut = true;
+      } else if (e.isFile() && isCodeFile(e.name)) code++;
     }
   };
   walk(dir, 0);
+  const incomplete = cut && code === 0; // with at least one code file found, the exact count does not matter
   const direct = top.filter((e) => e.isFile() && isCodeFile(e.name)).length;
-  let mtime = 0; try { mtime = fs.statSync(dir).mtimeMs; } catch {}
+  // Last activity: the folder itself and, in a Git project, its last commit or staging. (A folder's own date does
+  // not change when an existing file is edited.)
+  let mtime = 0;
+  for (const f of ['', path.join('.git', 'index'), path.join('.git', 'logs', 'HEAD')]) { try { mtime = Math.max(mtime, fs.statSync(path.join(dir, f)).mtimeMs); } catch {} }
   return {
-    path: dir, name: path.basename(dir), shown: pretty(dir, USER_HOME), markers, codeFiles: code, hasCode: code > 0,
-    isProject: looksLikeProject(markers, direct), label: labelFor(markers, code), modified: mtime,
+    path: dir, name: path.basename(dir), shown: pretty(dir, USER_HOME), markers, codeFiles: code, hasCode: code > 0, incomplete,
+    isProject: looksLikeProject(markers, direct), label: labelFor(markers, code, incomplete), modified: mtime,
   };
 }
 
@@ -83,19 +101,22 @@ export function inspect(dir) {
 export function find(rootList) {
   const start = Date.now(), out = [], visited = { n: 0 }, blocked = [];
   let truncated = false;
-  const mine = key(HOME);
+  const mine = path.resolve(HOME);
   const visit = (dir, depth) => {
     if (out.length >= MAX_RESULTS || visited.n >= MAX_DIRS || Date.now() - start > MAX_MS) { truncated = true; return; }
     visited.n++;
     const ents = ls(dir); if (!ents) { if (depth === 0) blocked.push(pretty(dir, USER_HOME)); return; }
     const markers = markersIn(ents.map((e) => e.name));
     const direct = ents.filter((e) => e.isFile() && isCodeFile(e.name)).length;
-    if (looksLikeProject(markers, depth > 0 ? direct : 0)) { out.push(inspect(dir)); return; } // a chosen folder that is itself a project is one result
+    // A search folder with project marker files is itself one project. A search folder that merely has a few loose code
+    // files (a Documents or Code folder) is still searched, so the projects inside are not hidden. (A folder the learner
+    // picks with Browse is judged by describe(), which counts loose files too.)
+    if (looksLikeProject(markers, depth > 0 ? direct : 0)) { out.push(inspect(dir)); return; }
     if (depth >= MAX_DEPTH) return;
     for (const e of ents) {
       if (!e.isDirectory() || e.name.startsWith('.') || SKIP_NAMES.has(e.name)) continue;
       const sub = path.join(dir, e.name);
-      if (key(sub) === mine) continue; // Unvibe's own data folder
+      if (sub === mine) continue; // Unvibe's own data folder
       visit(sub, depth + 1);
       if (truncated) return;
     }
@@ -157,7 +178,7 @@ export async function browse() {
   if (chosen === 'unavailable') throw err(501, 'Unvibe couldn’t open a folder window on this computer. Paste the folder path instead.');
   if (chosen === 'failed') throw err(500, 'The folder window didn’t open properly. Paste the folder path instead.');
   if (!chosen) return { cancelled: true };
-  const p = path.resolve(chosen.replace(/[\\/]+$/, '') || chosen);
+  const p = path.resolve(chosen); // also drops a trailing separator, but keeps a drive root such as C:\ whole
   if (!path.isAbsolute(p) || !isDir(p)) throw err(400, 'That folder doesn’t exist.');
   offer(p);
   return { cancelled: false, folder: describe(p) };
