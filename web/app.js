@@ -301,15 +301,124 @@ async function bindGithub() {
   if (st.connected) drawOn(); else drawOff();
 }
 
+// ---- This computer: Browse for a folder, or find projects in folders you approve ----
+function bindLocal() {
+  const box = $('#lcbox'); if (!box) return;
+  let roots = { approved: [], suggested: [] }, projects = [], truncated = false, ran = false, blocked = [];
+  const note = (html, warn) => { const n = $('#lcNote'); if (!n) return; n.hidden = !html; n.innerHTML = html || ''; n.classList.toggle('warn', !!warn); };
+  const kinds = (p) => (p.markers.length ? p.markers.join(' · ') : 'Code files');
+  const fillFrom = (p) => {
+    $('#src').value = p.path;
+    if (p.hasCode) note(`<b>${esc(p.name)}</b>: ${esc(kinds(p))} project, ${esc(p.label)}. Scanning only reads it; nothing leaves this computer until you start the AI.`);
+    else if (p.incomplete) note(`<b>${esc(p.name)}</b>: no code files turned up in the first few folders, but Unvibe didn’t look deeper (or couldn’t open some folders), so it may still have code. You can scan it to find out.`, true);
+    else note(`<b>${esc(p.name)}</b> has no code files in it, so there is little to learn from. You can still scan it, or pick another folder.`, true);
+    $('#scanBtn').focus();
+  };
+  // What the folder dialog (the Browse button) found.
+  const showFolder = (f) => {
+    if (f.isProject) return fillFrom(f);
+    if (f.tooBroad) return note('That folder is too broad to search. Pick the folder with your project in it, or the one that holds your projects.', true);
+    if (f.inside.length) {
+      projects = f.inside; truncated = f.truncated; ran = true; openPanel(true); drawRoots();
+      return note(`No project in <b>${esc(f.shown)}</b> itself, but ${f.inside.length} inside it${f.truncated ? ' (and maybe more)' : ''}. Pick one below.`);
+    }
+    note(`No code found in <b>${esc(f.shown)}</b>. Pick a folder that has a project in it.`, true);
+  };
+  const browse = async (forRoot) => {
+    const b = forRoot ? $('#lcAdd') : $('#browseBtn'), label = b.textContent;
+    b.disabled = true; b.textContent = 'Choose a folder in the window that opened…'; note('');
+    try {
+      const r = await api('POST', '/api/local/browse');
+      if (r.cancelled) return;
+      if (forRoot && !r.folder.isProject) { roots = await api('POST', '/api/local/roots', { add: r.folder.path }); await search(); }
+      else showFolder(r.folder); // a project itself is filled in, not added as a place to search
+    } catch (e) { note(esc(e.message), true); }
+    finally { b.disabled = false; b.textContent = label; }
+  };
+  $('#browseBtn').onclick = () => browse(false);
+
+  const panel = () => $('#lcPanel');
+  function openPanel(open) { panel().hidden = !open; $('#lcOpen').setAttribute('aria-expanded', String(open)); }
+  const drawRoots = () => {
+    const have = roots.approved.length;
+    panel().innerHTML = `<div class="sub" style="margin-bottom:8px">${have
+      ? 'Looking in these folders. Unvibe reads folder and file names only, a few levels deep, never what is inside your files.'
+      : 'Choose where your projects live. Unvibe will look in these folders only, and read folder and file names, never what is inside your files. macOS may ask you to allow access once.'}</div>
+      ${have ? `<div class="lcroots">${roots.approved.map((r, i) => `<span class="lcroot mono">${esc(r.label)}<button class="link" data-stop="${i}" aria-label="Stop looking in ${esc(r.label)}">✕</button></span>`).join('')}</div>` : ''}
+      ${roots.suggested.length ? `<fieldset class="lcpick"><legend class="sr">Folders to look in</legend>${roots.suggested.map((r, i) => `<label class="lcchk"><input type="checkbox" data-sg="${i}"><span class="mono">${esc(r.label)}</span></label>`).join('')}</fieldset>` : ''}
+      <div class="inline" style="gap:8px;flex-wrap:wrap;margin-top:8px">
+        ${roots.suggested.length ? '<button class="btn pri" id="lcGo" type="button">Look in the ticked folders</button>' : ''}
+        <button class="btn" id="lcAdd" type="button">Choose another folder…</button>
+        ${have ? '<button class="link" id="lcAgain" type="button">Search again</button>' : ''}</div>
+      <div class="err" id="lcErr" role="alert"></div>
+      ${blocked.length ? `<div class="ghnote warn" role="alert">Unvibe couldn’t open ${blocked.map((x) => `<b>${esc(x)}</b>`).join(', ')}. On a Mac, open System Settings → Privacy &amp; Security → Files and Folders (or Full Disk Access), allow the app that started Unvibe (for example Terminal), then press Search again.</div>` : ''}
+      <div id="lcResults"></div>`;
+    $('#lcAdd').onclick = () => browse(true);
+    const go = $('#lcGo'); if (go) go.onclick = async () => {
+      const ticked = $$('[data-sg]').filter((c) => c.checked).map((c) => roots.suggested[+c.dataset.sg].path);
+      if (!ticked.length) { $('#lcErr').textContent = 'Tick at least one folder, or choose another folder.'; return; }
+      try { for (const t of ticked) roots = await api('POST', '/api/local/roots', { add: t }); await search(); } catch (e) { $('#lcErr').textContent = e.message; }
+    };
+    const again = $('#lcAgain'); if (again) again.onclick = () => search();
+    $$('[data-stop]').forEach((b) => b.onclick = async () => {
+      roots = await api('POST', '/api/local/roots', { remove: roots.approved[+b.dataset.stop].path }); ran = false; projects = []; drawRoots(); if (roots.approved.length) search();
+    });
+    if (ran) drawList();
+  };
+  const rows = () => $$('#lcList .ghrow');
+  function drawList() {
+    const out = $('#lcResults'); if (!out) return;
+    if (!projects.length) { out.innerHTML = ran && !blocked.length ? '<div class="sub" style="padding:10px 0">No code projects found there. Try another folder.</div>' : ''; return; }
+    out.innerHTML = `<div class="sub" style="margin:10px 0 6px">${projects.length} project${projects.length === 1 ? '' : 's'}${truncated ? ' (stopped early; there may be more)' : ''}, most recently active first</div>
+      ${projects.length > 8 ? '<input id="lcQ" class="ghq" placeholder="Search these projects" spellcheck="false" autocomplete="off" aria-label="Search these projects">' : ''}
+      <div class="ghlist" id="lcList" role="listbox" aria-label="Projects on this computer"></div>`;
+    const draw = () => {
+      const q = ($('#lcQ')?.value || '').trim().toLowerCase();
+      const shown = projects.map((p, i) => [p, i]).filter(([p]) => !q || p.name.toLowerCase().includes(q) || p.shown.toLowerCase().includes(q));
+      $('#lcList').innerHTML = shown.length ? shown.map(([p, i]) => `<button class="ghrow" role="option" aria-selected="false" data-i="${i}">
+          <span class="gn"><span class="mono">${esc(p.name)}</span><span class="gb ${p.hasCode ? '' : 'dim'}">${p.hasCode ? esc(kinds(p)) : p.incomplete ? 'Not sure' : 'No code'}</span></span>
+          <span class="gs">${esc(p.shown)} · ${esc(p.label)}</span></button>`).join('') : '<div class="sub" style="padding:10px">No project matches that.</div>';
+    };
+    draw();
+    $('#lcList').onclick = (e) => { const b = e.target.closest('.ghrow'); if (!b) return; rows().forEach((x) => x.setAttribute('aria-selected', String(x === b))); fillFrom(projects[+b.dataset.i]); };
+    $('#lcList').onkeydown = (e) => {
+      const r = rows(), i = r.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') { e.preventDefault(); r[Math.min(r.length - 1, i + 1)]?.focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); if (i <= 0) ($('#lcQ') || r[0])?.focus(); else r[i - 1].focus(); }
+    };
+    const q = $('#lcQ'); if (q) {
+      q.oninput = draw;
+      q.onkeydown = (e) => { if (e.key === 'ArrowDown') { e.preventDefault(); rows()[0]?.focus(); } else if (e.key === 'Enter') { e.preventDefault(); rows()[0]?.click(); } };
+    }
+  }
+  async function search() {
+    const out = $('#lcResults'); if (out) out.innerHTML = '<div class="sub" style="padding:10px 0" role="status">Looking…</div>';
+    try { const r = await api('POST', '/api/local/find'); projects = r.projects; truncated = r.truncated; blocked = r.blocked || []; ran = true; roots = await api('GET', '/api/local/roots'); drawRoots(); }
+    catch (e) { const el = $('#lcErr') || out; if (el) el.textContent = e.message; }
+  }
+  box.innerHTML = `<label class="k">Or find a project on this computer</label>
+    <div class="sub" style="margin:0 0 8px">Press <b>Browse…</b> above to choose one folder, or let Unvibe list the code projects in folders you pick.</div>
+    <button class="btn" id="lcOpen" type="button" aria-expanded="false" aria-controls="lcPanel">Find projects on this computer</button>
+    <div class="ghform" id="lcPanel" hidden></div>
+    <div class="ghnote" id="lcNote" role="status" aria-live="polite" hidden></div>`;
+  $('#lcOpen').onclick = async () => {
+    const open = panel().hidden; openPanel(open); if (!open) return;
+    try { roots = await api('GET', '/api/local/roots'); } catch (e) { panel().innerHTML = `<div class="err" role="alert">${esc(e.message)}</div>`; return; }
+    drawRoots();
+    if (roots.approved.length && !ran) search();
+  };
+}
+
 function renderHome() {
   const st = S.state, set = st.settings;
   view.innerHTML = `<div class="home ${set.aiMode === 'one' ? 'mode-one' : 'mode-auto'}">
     <div class="left">
       <div><h1>Learn the app you already have</h1><p>Point Unvibe at your repo. It builds a course from your own code, in the order a developer would build it, and you rebuild it by hand.</p></div>
       <div class="field"><label class="k" for="src">Your repo</label>
-        <div class="urlin"><input id="src" placeholder="github.com/you/your-app  or  C:\\path\\to\\project" spellcheck="false" autocomplete="off"><button class="btn pri" id="scanBtn">Scan</button></div>
-        <div class="sub" style="margin-top:6px">Scanning is free; it doesn't use AI. Public GitHub repos, your own repos (connect GitHub below), and folders on this computer work.</div>
+        <div class="urlin"><input id="src" placeholder="github.com/you/your-app  or  a folder" spellcheck="false" autocomplete="off"><button class="btn" id="browseBtn" type="button">Browse…</button><button class="btn pri" id="scanBtn">Scan</button></div>
+        <div class="sub" style="margin-top:6px">Scanning is free; it doesn't use AI. Public GitHub repos, your own repos (connect GitHub below), and folders on this computer (Browse, or find them below) work.</div>
         <div class="err" id="scanErr"></div></div>
+      <div class="field" id="lcbox"></div>
       <div class="field" id="ghbox"></div>
       <div class="field"><label class="k">AI subscription you already have</label>
         <div class="prov">${provRow('claude', st.providers, set)}${provRow('codex', st.providers, set)}</div>
@@ -346,6 +455,7 @@ function renderHome() {
     } catch (e) { $('#scanErr').textContent = e.message; } finally { b.disabled = false; b.textContent = 'Scan'; }
   };
   $('#scanBtn').onclick = doScan;
+  bindLocal();
   bindGithub();
   bindTeam();
   $('#src').onkeydown = (e) => { if (e.key === 'Enter') doScan(); };

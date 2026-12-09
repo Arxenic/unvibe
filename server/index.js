@@ -18,6 +18,7 @@ import { detectParts, withStatus } from './parts.js';
 import * as runner from './runner.js';
 import * as dbview from './dbview.js';
 import * as github from './github.js';
+import * as local from './local.js';
 
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
 const TOKEN = crypto.randomBytes(18).toString('hex');
@@ -272,6 +273,16 @@ route('GET', '/api/github/status', async () => github.status());
 route('POST', '/api/github/connect', async (req, q, body) => github.connect(body?.token));
 route('POST', '/api/github/disconnect', async () => github.disconnect());
 route('GET', '/api/github/repos', async (req, q) => github.listRepos({ q: q.get('q') || '', refresh: q.get('refresh') === '1' }));
+// Find code projects on this computer. Only inside folders the learner approved; see server/local.js.
+route('GET', '/api/local/roots', async () => local.roots());
+route('POST', '/api/local/roots', async (req, q, body) => (body?.remove ? local.removeRoot(body.remove) : local.addRoot(body?.add)));
+route('POST', '/api/local/find', async () => local.findApproved());
+route('POST', '/api/local/browse', async () => local.browse());
+route('POST', '/api/local/inspect', async (req, q, body) => {
+  const dir = local.authorize(body?.path); // the real location, so what is checked is what is opened
+  if (!dir) throw httpErr(403, 'Choose that folder from the list or the folder dialog first.');
+  return local.describe(dir);
+});
 
 route('POST', '/api/quit', async () => { runner.stopAll(); setTimeout(() => process.exit(0), 300); return { ok: true }; });
 
