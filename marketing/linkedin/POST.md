@@ -3,23 +3,22 @@
 ## 1. Post text (copy everything between the lines)
 
 ---
-Quick question for anyone building with AI:
+When AI writes part of your project, how do you go through it afterwards?
 
-If someone opened your project right now and asked "why is this package here?" or "which command created this file?", could you answer straight away?
+Some people read it line by line. Some ask the AI to explain it. Some check that it works and move on.
 
-Reading the code is usually the easy part. The harder part is knowing how it was put together: what got set up first, what each tool did, and why the AI wrote it this way and not another.
-
-That's the gap I built Unvibe for.
+I wanted a way to rebuild it myself, step by step, so I made Unvibe.
 
 Point it at your own project and it becomes a step-by-step course, in the order a developer would build it: setup commands, database, server, API routes, then the screens.
 
-Then you rebuild it yourself. Your code shows faintly and you type over it while every part is explained: what it does, why it's there, and what breaks without it. Paste is off on purpose.
+Then you rebuild it. Your code shows faintly and you type over it while every part is explained: what it does, why it's there, and what breaks without it. Paste is off on purpose.
 
-What makes it stick:
+What's inside:
+• Command lessons: which command created which files, and what each tool did for you.
 • Fill gaps: lines disappear and you write them from memory. Shuffle for a new set any time.
 • Checkpoint questions about your own code. Pick the wrong one and it tells you why it's wrong.
 • In your own words: explain a part and the AI scores it out of 10. On one file, the first try got a 4 and the second got a 7.
-• Live: it runs your project, so you can watch what you're learning actually work.
+• Live: it runs your project, so you can watch each part work.
 
 It's free, open source, and runs on your computer. Bring your own AI: Claude or ChatGPT, a free API like Gemini or Groq, or a local model with Ollama. Before a step runs, it shows how much of your plan it will use.
 
@@ -28,11 +27,11 @@ The Windows installer is ready. Mac and Linux work from the terminal but haven't
 Try it: https://unvibeapp.vercel.app
 Code: https://github.com/Arxenic/unvibe
 
-Your turn: which part of an AI-built project is hardest for you to explain? The setup, the database, or the code itself? Tell me in the comments. I'm deciding what Unvibe should teach better next.
+So, how do you go through code your AI wrote? Read it, ask the AI, or rebuild it? I'd like to hear how others do it, and what Unvibe should do better.
 
-And if it helps you, a star on GitHub helps other people find it.
+If it's useful to you, a star on GitHub helps other people find it.
 
-#vibecoding #learntocode #opensource #webdevelopment #AI
+#vibecoding #developertools #opensource #webdevelopment #AI
 ---
 
 ## 2. Images
