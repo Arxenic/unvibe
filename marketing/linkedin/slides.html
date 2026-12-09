@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Unvibe LinkedIn slides</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0e0f11; --panel:#141519; --line:#25272d; --line2:#30333a;
+  --ink:#ece9e2; --mute:#a7a49c; --dim:#6f6e69; --acc:#f0a541; --ok:#8fc088;
+  --sans:"IBM Plex Sans",system-ui,sans-serif; --mono:"JetBrains Mono",Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{color-scheme:dark}
+body{margin:0;background:#000;font-family:var(--sans);color:var(--ink)}
+.slide{width:1080px;height:1350px;background:var(--bg);position:relative;overflow:hidden;display:none}
+.slide.on{display:block}
+/* soft warm light in one corner, nothing more */
+.slide::before{content:"";position:absolute;inset:0;background:radial-gradient(900px 600px at 100% 0%,rgba(240,165,65,.10),transparent 60%);pointer-events:none}
+.top{position:absolute;left:72px;right:72px;top:60px;display:flex;justify-content:space-between;align-items:center;font:500 26px var(--mono);letter-spacing:-.01em}
+.top b{color:var(--acc);font-weight:500}
+.top .n{color:var(--dim);font-size:22px}
+.copy{position:absolute;left:72px;right:72px;top:150px}
+.kick{font:500 22px var(--mono);color:var(--acc);letter-spacing:.06em;text-transform:uppercase;margin-bottom:26px}
+h1{font-size:84px;line-height:1.02;letter-spacing:-.035em;font-weight:700;margin:0}
+h1 em{font-style:normal;color:var(--acc)}
+h2{font-size:66px;line-height:1.05;letter-spacing:-.03em;font-weight:700;margin:0}
+.sub{font-size:29px;line-height:1.42;color:var(--mute);margin:26px 0 0;max-width:900px}
+.sub b{color:var(--ink);font-weight:600}
+/* screenshot frame: a crop of a real screenshot (3200x1920, 2x) */
+.shot{position:absolute;border:1px solid var(--line2);border-radius:18px;overflow:hidden;background:var(--panel);box-shadow:0 40px 90px rgba(0,0,0,.6)}
+.shot img{position:absolute;transform-origin:0 0;display:block}
+.tag{position:absolute;font:500 21px var(--mono);color:#1a1307;background:var(--acc);padding:8px 14px;border-radius:8px;z-index:3;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.score{position:absolute;z-index:3;display:flex;gap:18px;align-items:center}
+.score div{font:600 54px var(--sans);padding:14px 26px;border-radius:14px;border:1px solid var(--line2);background:var(--panel)}
+.score .a{color:#e46b5e}.score .b{color:var(--ok);border-color:rgba(143,192,136,.5)}
+.score small{font-size:24px;color:var(--mute);font-weight:400}
+.score span{font-size:40px;color:var(--dim)}
+/* last slide */
+.ai{display:grid;grid-template-columns:250px 1fr;gap:22px 24px;margin-top:60px;font-size:36px;line-height:1.25}
+.ai dt{color:var(--dim);font:500 26px var(--mono);padding-top:8px}
+.ai dd{margin:0;color:var(--ink)}
+.url{position:absolute;left:72px;right:72px;bottom:140px;padding-top:0}
+.url .big{font:500 60px var(--mono);color:var(--acc);letter-spacing:-.02em}
+.url .small{font:400 30px var(--mono);color:var(--mute);margin-top:16px}
+.sci{margin-top:64px;padding-top:30px;border-top:1px solid var(--line2)}
+.sci .k2{font:500 22px var(--mono);color:var(--dim);letter-spacing:.04em;margin-bottom:16px}
+.sci .row{display:flex;gap:14px;flex-wrap:wrap}
+.sci .row span{font-size:27px;color:var(--ink);border:1px solid var(--line2);border-radius:999px;padding:8px 20px}
+.foot{position:absolute;left:72px;right:72px;bottom:62px;font-size:24px;color:var(--dim);display:flex;justify-content:space-between}
+</style>
+</head>
+<body>
+
+<!-- 1 cover -->
+<section class="slide" id="s1">
+  <div class="top"><span>un<b>vibe</b></span><span class="n">free · open source</span></div>
+  <div class="copy">
+    <h1>Your AI built<br>the app.<br><em>Now learn how<br>it works.</em></h1>
+    <p class="sub">Unvibe turns your own project into a hands-on course. You rebuild it line by line, with every part explained.</p>
+  </div>
+  <div class="shot" style="left:72px;top:660px;width:1100px;height:760px" data-src="shots/workbench-copy.png" data-crop="440,500,1500"></div>
+  <div class="tag" style="left:700px;top:1183px">← you are typing here</div>
+</section>
+
+<!-- 2 type it -->
+<section class="slide" id="s2">
+  <div class="top"><span>un<b>vibe</b></span><span class="n">2 / 7</span></div>
+  <div class="copy">
+    <div class="kick">Your code, typed by you</div>
+    <h2>You type it.<br>Unvibe explains it.</h2>
+    <p class="sub">Your real code shows faintly and you type over it. Paste is off on purpose. Every block gets <b>what it does</b>, <b>why it's there</b> and <b>what breaks without it</b>.</p>
+  </div>
+  <div class="shot" style="left:72px;top:630px;width:580px;height:650px" data-src="shots/workbench-copy.png" data-crop="440,560,900"></div>
+  <div class="shot" style="left:672px;top:630px;width:336px;height:650px" data-src="shots/workbench-copy.png" data-crop="2580,100,600"></div>
+</section>
+
+<!-- 3 fill gaps -->
+<section class="slide" id="s3">
+  <div class="top"><span>un<b>vibe</b></span><span class="n">3 / 7</span></div>
+  <div class="copy">
+    <div class="kick">Fill gaps · Recall</div>
+    <h2>Then hide it and<br>write it from memory.</h2>
+    <p class="sub">Key lines disappear and you write them from a short description. Jump between gaps, or ask for a <b>new random set</b>.</p>
+  </div>
+  <div class="shot" style="left:72px;top:590px;width:936px;height:62px" data-src="shots/fill-gaps.png" data-crop="460,165,1300"></div>
+  <div class="shot" style="left:72px;top:670px;width:580px;height:610px" data-src="shots/fill-gaps.png" data-crop="440,588,900"></div>
+  <div class="shot" style="left:672px;top:670px;width:336px;height:610px" data-src="shots/fill-gaps.png" data-crop="2580,110,600"></div>
+</section>
+
+<!-- 4 own words -->
+<section class="slide" id="s4">
+  <div class="top"><span>un<b>vibe</b></span><span class="n">4 / 7</span></div>
+  <div class="copy">
+    <div class="kick">In your own words · optional</div>
+    <h2>Explain it back.<br>Get a score.</h2>
+    <p class="sub">Write what the code does in plain words. The AI rates it out of 10, shows what you got right and what you missed. Try again, or just move on.</p>
+  </div>
+  <div class="score" style="left:72px;top:690px"><div class="a">4<small>/10</small></div><span>→</span><div class="b">7<small>/10</small></div><p class="sub" style="margin:0 0 0 10px;font-size:24px;max-width:420px">Real result: first try,<br>then second try on the same file.</p></div>
+  <div class="shot" style="left:72px;top:840px;width:1060px;height:470px" data-src="shots/own-words.png" data-crop="440,1225,1400"></div>
+</section>
+
+<!-- 5 live -->
+<section class="slide" id="s5">
+  <div class="top"><span>un<b>vibe</b></span><span class="n">5 / 7</span></div>
+  <div class="copy">
+    <div class="kick">Live</div>
+    <h2>Watch your app<br>run while you learn.</h2>
+    <p class="sub">Unvibe installs and starts your project on your computer. Preview it, try each API route, and watch rows land in the database.</p>
+  </div>
+  <div class="shot" style="left:72px;top:620px;width:1060px;height:760px" data-src="shots/live.png" data-crop="0,0,1700"></div>
+</section>
+
+<!-- 6 commands -->
+<section class="slide" id="s6">
+  <div class="top"><span>un<b>vibe</b></span><span class="n">6 / 7</span></div>
+  <div class="copy">
+    <div class="kick">Setup commands</div>
+    <h2>Even the commands<br>it was built with.</h2>
+    <p class="sub">The course starts with the real terminal commands behind your project, and what each tool and file does for you.</p>
+  </div>
+  <div class="shot" style="left:72px;top:630px;width:580px;height:650px" data-src="shots/commands.png" data-crop="440,110,900"></div>
+  <div class="shot" style="left:672px;top:630px;width:336px;height:650px" data-src="shots/commands.png" data-crop="2580,280,600"></div>
+</section>
+
+<!-- 7 try it -->
+<section class="slide" id="s7">
+  <div class="top"><span>un<b>vibe</b></span><span class="n">7 / 7</span></div>
+  <div class="copy">
+    <h2 style="font-size:76px">Free. Runs on your<br>computer. Use any AI.</h2>
+    <dl class="ai">
+      <dt>subscription</dt><dd>Claude or ChatGPT you already pay for</dd>
+      <dt>free API</dt><dd>Gemini, Groq, NVIDIA, OpenRouter</dd>
+      <dt>on your PC</dt><dd>Ollama or LM Studio, fully private</dd>
+    </dl>
+    <p class="sub" style="margin-top:54px">Before anything runs, it shows how much of your plan it will use.</p>
+    <div class="sci">
+      <div class="k2">built on how memory works</div>
+      <div class="row"><span>generation effect</span><span>active recall</span><span>writing to learn</span></div>
+    </div>
+  </div>
+  <div class="url">
+    <div class="small" style="margin:0 0 14px;color:var(--dim);font-size:24px">try it</div>
+    <div class="big">unvibeapp.vercel.app</div>
+    <div class="small">github.com/Arxenic/unvibe</div>
+  </div>
+  <div class="foot"><span>Windows installer · Mac and Linux early</span><span>MIT licensed</span></div>
+</section>
+
+<script>
+// Crop a real screenshot into each frame: data-crop="x,y,width" in screenshot pixels; height follows the frame.
+document.querySelectorAll('.shot').forEach((f) => {
+  const [x, y, w] = f.dataset.crop.split(',').map(Number);
+  const img = new Image(); img.src = f.dataset.src;
+  const s = parseFloat(f.style.width) / w; // read from the style: hidden slides have no layout yet
+  img.style.left = -x * s + 'px'; img.style.top = -y * s + 'px'; img.style.width = 3200 * s + 'px';
+  f.appendChild(img);
+});
+const n = +(new URLSearchParams(location.search).get('s') || 1);
+document.getElementById('s' + n).classList.add('on');
+</script>
+</body>
+</html>
