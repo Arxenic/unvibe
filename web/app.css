@@ -213,11 +213,16 @@ svg.wires path.now{stroke:var(--acc);stroke-width:2;stroke-dasharray:5 4;animati
 .editor:focus-visible{outline:none}
 .editor .hint{position:sticky;top:0;float:right;margin-right:14px;font:11px var(--sans);color:var(--dim)}
 .editor:focus .hint{visibility:hidden}
-.ln{display:flex;white-space:pre;padding-right:14px;min-height:1.75em}
+.ln{display:flex;white-space:pre;padding-right:14px;min-height:1.75em;border-left:2px solid transparent}
 .ln .no{width:52px;flex:none;text-align:right;padding-right:16px;color:var(--dim);user-select:none}
 .ln.active{background:rgba(255,255,255,.03)}
 .ln.active .no{color:var(--mute)}
 .ln.insp{background:var(--acc-soft)}
+/* what the right-hand explanation is about: the block (strong) and the function around it (faint). A rail, not just a tint, so it survives forced colors. */
+.ln.fn{border-left-color:color-mix(in oklab,var(--acc) 38%,transparent)}
+.ln.blk{background:var(--acc-soft);border-left-color:var(--acc)}
+.ln.blk.active{background:color-mix(in oklab,var(--acc) 18%,transparent)}
+@media (forced-colors:active){.ln.blk{border-left-color:Highlight}.ln.fn{border-left-color:GrayText}}
 .ln.auto .no::after{content:"·";color:var(--dim);position:absolute;margin-left:4px}
 .code span{white-space:pre}
 .code .gh{color:var(--ghost)}

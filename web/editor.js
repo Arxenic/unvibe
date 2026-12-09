@@ -79,6 +79,7 @@ export class GhostEditor {
     this.mode = 'copy';
     this.refreshAuto();
     this.keys = 0; this.misses = 0; this.inspect = null;
+    this.blk = null; this.fnr = null;
     this.cb = { onChange, onLine, onComplete, onInspect, onToast, onGaps };
     this.typed = this.target.startsWith(typed) || this.firstErr(typed) === -1 ? typed.slice(0, this.target.length) : '';
     this.completed = false;
@@ -146,6 +147,25 @@ export class GhostEditor {
     const active = n === this.curLine();
     row.classList.toggle('active', active);
     row.classList.toggle('insp', this.inspect === n);
+    this.paintMarks(row, n);
+  }
+
+  // Marks which lines the right-hand explanation is about: the explained block (strong) and the function around it (faint).
+  // Classes only; no text changes, so typing and the cursor are unaffected.
+  paintMarks(row, n) {
+    const b = this.blk, f = this.fnr;
+    const inB = !!b && n >= b[0] && n <= b[1], inF = !!f && n >= f[0] && n <= f[1];
+    row.classList.toggle('blk', inB);
+    row.classList.toggle('blk-s', inB && n === b[0]);
+    row.classList.toggle('blk-e', inB && n === b[1]);
+    row.classList.toggle('fn', inF && !inB);
+  }
+  // blk / fn = [startLine, endLine] in the file's own line numbers, or null to clear.
+  markRanges(blk, fn) {
+    const same = (a, b) => (a === b) || (a && b && a[0] === b[0] && a[1] === b[1]);
+    if (same(blk, this.blk) && same(fn, this.fnr)) return;
+    this.blk = blk || null; this.fnr = fn || null;
+    this.rows.forEach((row, i) => this.paintMarks(row, this.first + i));
   }
   renderAll() { for (let i = 0; i < this.rows.length; i++) this.renderLine(i); this.after(); }
   renderRange(a, b) { for (let i = Math.max(0, a); i <= Math.min(this.rows.length - 1, b); i++) this.renderLine(i); }
@@ -222,8 +242,10 @@ export class GhostEditor {
       e.preventDefault();
       this.put(e.key);
     } else return;
+    const stale = this.inspect; // the line the learner clicked to read about; typing moves them on, so repaint it
     this.inspect = null;
-    const after = this.lineIdx(Math.min(this.typed.length, this.target.length - 1));
+    if (stale != null) this.renderLine(stale - this.first);
+    const after =this.lineIdx(Math.min(this.typed.length, this.target.length - 1));
     this.renderRange(Math.min(before, after) - 1, Math.max(before, after) + 1);
     if (this._lastActive != null && (this._lastActive < Math.min(before, after) - 1 || this._lastActive > Math.max(before, after) + 1)) this.renderLine(this._lastActive);
     this._lastActive = after;

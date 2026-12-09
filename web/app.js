@@ -625,6 +625,7 @@ async function renderWork(lid) {
       return;
     }
     const b = blockFor(n);
+    ED?.markRanges(b ? [b.startLine, b.endLine] : null, null);
     if (!b) { ex.innerHTML = `<p class="ov">${esc(detail.overview)}</p>`; return; }
     const hid = ED && ED.hidden(n);
     const related = (b.related || []).map((r) => { const l = an.lessons.find((x) => x.path === r || x.path.endsWith('/' + r)); return l ? `<a href="#/p/${p.meta.id}/l/${l.id}">${esc(r)}</a>` : `<span>${esc(r)}</span>`; }).join('');
