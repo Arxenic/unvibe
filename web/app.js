@@ -45,6 +45,7 @@ function pct(v) { return v == null ? '—' : (Math.round(v * 10) / 10) + '%'; }
 function renderTop(tab) {
   const p = S.project;
   $('#topRepo').hidden = !p; $('#topNav').hidden = !p;
+  $('#topSet').classList.toggle('on', location.hash.startsWith('#/settings'));
   if (p) $('#topRepo').textContent = p.meta.name;
   $$('#topNav a').forEach((a) => {
     a.classList.toggle('on', a.dataset.tab === tab);
@@ -57,7 +58,7 @@ function renderTop(tab) {
   const team = st.team?.routes;
   if (st.settings.aiMode !== 'one' && st.team && st.team.team.filter((t) => t.on).length > 1) {
     const on = st.team.team.filter((t) => t.on).length;
-    $('#aiPill').href = '#/';
+    $('#aiPill').href = '#/settings';
     $('#aiPill').innerHTML = `<span>${on} AIs</span><span class="sub">${esc(NAME[team.analysis[0]?.id] || '')} maps · ${esc(NAME[team.lesson[0]?.id] || '')} explains</span>`;
     return;
   }
@@ -70,7 +71,7 @@ function renderTop(tab) {
     $('#aiPill').href = '#/connect/' + prov;
     return;
   }
-  $('#aiPill').href = '#/';
+  $('#aiPill').href = '#/settings';
   $('#aiPill').innerHTML = ps?.loggedIn
     ? `<span>${NAME[prov]}</span>${u?.weekly != null ? `<span class="bar${u.weekly > 80 ? ' hi' : ''}"><i style="width:${Math.min(100, u.weekly)}%"></i></span><span class="mono">${pct(u.weekly)} week</span>` : ''}`
     : `<span class="err">AI not connected</span>`;
@@ -85,6 +86,7 @@ async function route() {
   try {
     if (!S.state) S.state = await api('GET', '/api/state');
     if (!S.catalog) S.catalog = await api('GET', '/api/free/catalog');
+    if (h === '/settings') { S.project = null; renderTop(); return renderSettings(); }
     const c = h.match(/^\/connect(?:\/([\w-]+))?$/);
     if (c) { S.project = null; renderTop(); return renderConnect(c[1]); }
     if (!m) { S.project = null; renderTop(); return renderHome(); }
@@ -134,7 +136,7 @@ function teamPanel(st) {
   </div>`;
 }
 function bindTeam() {
-  const save = async (patch) => { S.state.settings = await api('POST', '/api/settings', patch); await refreshState(); renderHome(); };
+  const save = async (patch) => { S.state.settings = await api('POST', '/api/settings', patch); await refreshState(); rerender(); };
   const m = $('#aiMode'); if (m) m.onclick = (e) => { const b = e.target.closest('button'); if (b) save({ aiMode: b.dataset.v }); };
   $$('[data-team]').forEach((c) => c.onchange = () => save({ teamOff: { ...(S.state.settings.teamOff || {}), [c.dataset.team]: !c.checked } }));
   $$('[data-pin]').forEach((sel) => sel.onchange = () => save({ pin: { ...(S.state.settings.pin || {}), [sel.dataset.pin]: sel.value } }));
@@ -216,15 +218,14 @@ async function bindGithub() {
   const noteFor = (repo) => {
     if (!repo.private) return '';
     const e = exposure(), names = (a) => { const n = a.map((i) => esc(NAME[i])); return n.length > 1 ? n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1] : n.join(''); };
-    if (e.free.length) return `<b>Private repo.</b> Its code will be sent to ${names([...e.sub, ...e.free])}. Free AIs (${names(e.free)}) may keep or train on what you send. For private code, set “One AI” to Claude below, or turn on “Keep my code on this computer”.`;
+    if (e.free.length) return `<b>Private repo.</b> Its code will be sent to ${names([...e.sub, ...e.free])}. Free AIs (${names(e.free)}) may keep or train on what you send. For private code, open Settings and choose “Use only the one I pick” with Claude, or turn on “Keep my code on this computer”.`;
     if (e.sub.length) return `<b>Private repo.</b> Its code will be sent to ${names(e.sub)} through your own subscription. It is not stored by Unvibe anywhere except this computer.`;
     if (e.local.length) return `<b>Private repo.</b> Its code is processed by ${names(e.local)} on this computer and does not leave it.`;
     return `<b>Private repo.</b> Connect an AI first; until you choose, nothing is sent. Unvibe keeps the downloaded copy on this computer.`;
   };
   const drawOff = () => {
     ++ghGen;
-    box.innerHTML = `<label class="k">Optional: pick from your GitHub</label>
-      <div class="sub" style="margin:0 0 8px">Not needed for public repos: paste the link above, no account or Git required. Connect only if you want to pick from a list or open a private repo. The token stays on this computer, in a file only you can read.</div>
+    box.innerHTML = `<div class="sub" style="margin:0 0 10px">Optional. Public repos don’t need this: paste the link above. Connect GitHub to pick from a list of your repos or to open a private one. The token stays on this computer, in a file only you can read.</div>
       <button class="btn" id="ghOpen" aria-expanded="false" aria-controls="ghForm">Connect GitHub</button>
       <div class="ghform" id="ghForm" hidden>
         <ol>
@@ -250,8 +251,7 @@ async function bindGithub() {
   };
   const drawOn = async () => {
     const mine = ++ghGen;
-    box.innerHTML = `<label class="k" for="ghQ">Pick from your GitHub</label>
-      <div class="inline" style="margin:0 0 8px"><span class="sub">Signed in as <b>${esc(st.login || 'GitHub')}</b>${st.source === 'gh' ? ' (GitHub CLI)' : ''}</span>
+    box.innerHTML = `<div class="inline" style="margin:0 0 8px"><span class="sub">Signed in as <b>${esc(st.login || 'GitHub')}</b>${st.source === 'gh' ? ' (GitHub CLI)' : ''}</span>
         <button class="link" id="ghRefresh">Refresh</button>${st.source === 'token' ? '<button class="link" id="ghOff">Disconnect</button>' : ''}</div>
       <input id="ghQ" class="ghq" placeholder="Search your repos" spellcheck="false" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="ghList">
       <div class="ghlist" id="ghList" role="listbox" aria-label="Your GitHub repos"><div class="sub" style="padding:10px">Loading your repos…</div></div>
@@ -397,10 +397,8 @@ function bindLocal() {
     try { const r = await api('POST', '/api/local/find'); projects = r.projects; truncated = r.truncated; blocked = r.blocked || []; ran = true; roots = await api('GET', '/api/local/roots'); drawRoots(); }
     catch (e) { const el = $('#lcErr') || out; if (el) el.textContent = e.message; }
   }
-  box.innerHTML = `<label class="k">Or find a project on this computer</label>
-    <div class="sub" style="margin:0 0 8px">Press <b>Browse…</b> above to choose one folder, or let Unvibe list the code projects in folders you pick.</div>
-    <button class="btn" id="lcOpen" type="button" aria-expanded="false" aria-controls="lcPanel">Find projects on this computer</button>
-    <div class="ghform" id="lcPanel" hidden></div>
+  box.innerHTML = `<button class="btn" id="lcOpen" type="button" aria-expanded="false" aria-controls="lcPanel" hidden>Find projects on this computer</button>
+    <div id="lcPanel" hidden></div>
     <div class="ghnote" id="lcNote" role="status" aria-live="polite" hidden></div>`;
   $('#lcOpen').onclick = async () => {
     const open = panel().hidden; openPanel(open); if (!open) return;
@@ -410,42 +408,39 @@ function bindLocal() {
   };
 }
 
+const anyAI = (st) => ['claude', 'codex'].some((p) => st.providers[p]?.loggedIn) || connectedFree(st).length > 0;
+const rerender = () => (location.hash.startsWith('#/settings') ? renderSettings() : renderHome());
+
 function renderHome() {
-  const st = S.state, set = st.settings;
-  view.innerHTML = `<div class="home ${set.aiMode === 'one' ? 'mode-one' : 'mode-auto'}">
-    <div class="left">
-      <div><h1>Learn the app you already have</h1><p>Point Unvibe at your repo. It builds a course from your own code, in the order a developer would build it, and you rebuild it by hand.</p></div>
-      <div class="field"><label class="k" for="src">Your repo</label>
-        <div class="urlin"><input id="src" placeholder="github.com/you/your-app  or  a folder" spellcheck="false" autocomplete="off"><button class="btn" id="browseBtn" type="button">Browse…</button><button class="btn pri" id="scanBtn">Scan</button></div>
-        <div class="sub" style="margin-top:6px">Scanning is free; it doesn't use AI. Paste a public GitHub link or a folder on this computer. No GitHub account or Git install needed.</div>
-        <div class="err" id="scanErr"></div></div>
-      <div class="field" id="lcbox"></div>
-      <div class="field" id="ghbox"></div>
-      <div class="field"><label class="k">AI subscription you already have</label>
-        <div class="prov">${provRow('claude', st.providers, set)}${provRow('codex', st.providers, set)}</div>
-        <div class="inline" style="margin-top:8px"><span class="sub">Sign-in happens on Claude's or OpenAI's own page. Unvibe never sees your password.</span><button class="link" id="refreshAI">Refresh</button></div></div>
-      <div class="field"><label class="k">No subscription? Use a free AI</label>
-        ${freeRows(st, set)}
-        <div style="margin-top:8px"><a class="btn${connectedFree(st).length ? '' : ' pri'}" href="#/connect">${connectedFree(st).length ? 'Connect another free AI' : 'Connect a free AI'} →</a></div>
-        <div class="sub" style="margin-top:6px">Gemini, Groq, NVIDIA, OpenRouter, or AI on your own computer (Ollama, LM Studio). Step-by-step help included.</div></div>
-      ${teamPanel(st)}
-      <div class="field"><label class="k">Where you're starting</label>
-        <div class="seg" id="level">${[['new', 'Never written code'], ['read', 'I can read some code'], ['write', 'I write code']].map(([v, t]) => `<button data-v="${v}" class="${set.level === v ? 'on' : ''}">${t}</button>`).join('')}</div>
-        <div class="sub" style="margin-top:6px">Changes how much the explanations assume.</div></div>
-      <div class="field"><label class="k">How much AI each part gets</label>
-        <div class="seg" id="bmode">${[['auto', 'Match how complex it is'], ['fixed', 'Same for every part']].map(([v, t]) => `<button data-v="${v}" class="${(set.budgetMode || 'auto') === v ? 'on' : ''}">${t}</button>`).join('')}</div>
-        <div class="sub" style="margin-top:6px">${(set.budgetMode || 'auto') === 'auto' ? 'Simple parts (config, short components) get a light model and little thinking. Complex parts (login, payments, lots of if/else or async code) get your strongest AI and more thinking. Saves your limits.' : 'Every part uses the same model and light thinking.'}</div></div>
-      <div class="field"><label class="k" for="cap">Safety stop (subscriptions)</label>
-        <div class="inline"><span class="muted">Don't start AI work that would push my weekly limit past</span><input class="numin" id="cap" type="number" min="5" max="100" value="${set.weeklyCap}"><span class="muted">%</span></div></div>
-      <div class="sub">Unvibe runs on this computer while you use it. <button class="link" id="quit">Stop Unvibe</button></div>
-    </div>
-    <div class="right">
-      <div class="k" style="margin-bottom:10px">Your projects</div>
-      <div class="plist">${st.projects.length ? st.projects.map((p) => `<a class="pcard" href="#/p/${p.id}">
-          <div class="t">${esc(p.name)}</div><div class="s">${esc(p.source)}</div>
-          <div class="r">${p.analyzed ? `${p.done}/${p.lessons} lessons<div class="bar"><i class="add" style="width:${p.lessons ? (100 * p.done / p.lessons) : 0}%"></i></div>` : 'not analyzed yet'}</div></a>`).join('')
-        : '<div class="muted">Nothing yet. Scan a repo to start.</div>'}</div>
-    </div></div>`;
+  const st = S.state;
+  const n = st.projects.length;
+  const helper = localStorage.getItem('uv:addHelper') || '';
+  view.innerHTML = `<div class="page"><div class="pg home2">
+    <header class="hhead"><h1>Learn the app you already have</h1>
+      <p>Point Unvibe at your repo. It builds a course from your own code, in the order a developer would build it, and you rebuild it by hand.</p></header>
+    ${anyAI(st) ? '' : `<div class="notice"><div><b>Connect an AI to get started.</b> Unvibe uses it to map your app and explain each part. Your Claude or ChatGPT subscription works, and so do free AIs.</div><a class="btn pri" href="#/settings">Set up an AI</a></div>`}
+    <section class="addcard" aria-labelledby="addH">
+      <h2 id="addH">Add a project</h2>
+      <div class="urlin"><input id="src" placeholder="github.com/you/your-app  or  a folder" spellcheck="false" autocomplete="off" aria-label="GitHub link or folder"><button class="btn" id="browseBtn" type="button">Browse…</button><button class="btn pri" id="scanBtn">Scan</button></div>
+      <div class="sub addsub">Paste a public GitHub link or a folder on this computer. Scanning is free and uses no AI. No GitHub account or Git install needed.</div>
+      <div class="err" id="scanErr"></div>
+      <div class="helpers"><span class="sub">Don’t have the link handy?</span>
+        <button class="hbtn ${helper === 'lc' ? 'on' : ''}" data-helper="lc" aria-expanded="${helper === 'lc'}" aria-controls="lcbox">Find it on this computer</button>
+        <button class="hbtn ${helper === 'gh' ? 'on' : ''}" data-helper="gh" aria-expanded="${helper === 'gh'}" aria-controls="ghbox">Pick from your GitHub <span class="opt">optional</span></button></div>
+      <div class="hpanel" id="lcbox" ${helper === 'lc' ? '' : 'hidden'}></div>
+      <div class="hpanel" id="ghbox" ${helper === 'gh' ? '' : 'hidden'}></div>
+    </section>
+    <section aria-labelledby="projH">
+      <div class="sechead"><h2 id="projH">Your projects</h2>${n ? `<span class="sub">${n}</span>` : ''}</div>
+      ${n ? `<div class="pgrid">${st.projects.map((p) => {
+        const pc = p.lessons ? Math.round(100 * p.done / p.lessons) : 0;
+        return `<a class="pcard2" href="#/p/${p.id}">
+          <div class="t">${esc(p.name)}</div>
+          <div class="s" title="${esc(p.source)}">${esc(p.source.replace(/^https:\/\/github\.com\//, 'github.com/').replace(/\.git$/, ''))}</div>
+          <div class="pfoot">${p.analyzed ? `<div class="bar"><i class="add" style="width:${pc}%"></i></div><span>${p.done} of ${p.lessons} lessons</span>` : '<span class="sub">Not mapped yet. Open it to start.</span>'}</div></a>`;
+      }).join('')}</div>` : '<div class="emptyp">Nothing here yet. Paste a link or a folder above and press Scan.</div>'}
+    </section>
+  </div></div>`;
   const doScan = async () => {
     const src = $('#src').value.trim(); if (!src) return $('#src').focus();
     const b = $('#scanBtn'); b.disabled = true; b.textContent = 'Scanning…'; $('#scanErr').textContent = '';
@@ -456,11 +451,52 @@ function renderHome() {
     } catch (e) { $('#scanErr').textContent = e.message; } finally { b.disabled = false; b.textContent = 'Scan'; }
   };
   $('#scanBtn').onclick = doScan;
+  $('#src').onkeydown = (e) => { if (e.key === 'Enter') doScan(); };
   bindLocal();
   bindGithub();
+  const openLocal = () => { if ($('#lcPanel')?.hidden) $('#lcOpen')?.click(); };
+  if (helper === 'lc') openLocal();
+  $$('[data-helper]').forEach((b) => b.onclick = () => {
+    const which = b.classList.contains('on') ? '' : b.dataset.helper;
+    localStorage.setItem('uv:addHelper', which);
+    $$('[data-helper]').forEach((x) => { const on = x.dataset.helper === which; x.classList.toggle('on', on); x.setAttribute('aria-expanded', String(on)); });
+    $('#lcbox').hidden = which !== 'lc'; $('#ghbox').hidden = which !== 'gh';
+    if (which === 'lc') openLocal();
+  });
+}
+
+// ---------------- settings ----------------
+function renderSettings() {
+  const st = S.state, set = st.settings;
+  view.innerHTML = `<div class="page"><div class="pg settings ${set.aiMode === 'one' ? 'mode-one' : 'mode-auto'}">
+    <header class="hhead"><a class="link" href="#/">← Projects</a><h1>Settings</h1></header>
+    <section class="sset" aria-labelledby="s1"><h2 id="s1">Your AI</h2>
+      <p class="sdesc">Unvibe uses an AI you already have to map your app and explain it.${set.aiMode === 'one' ? ' Pick the one to use with the round button.' : ''}</p>
+      <div class="field"><div class="flabel">Subscription you already pay for</div>
+        <div class="prov">${provRow('claude', st.providers, set)}${provRow('codex', st.providers, set)}</div>
+        <div class="inline" style="margin-top:8px"><span class="sub">Sign-in happens on Claude’s or OpenAI’s own page. Unvibe never sees your password.</span><button class="link" id="refreshAI">Refresh</button></div></div>
+      <div class="field"><div class="flabel">Free AI</div>
+        ${freeRows(st, set)}
+        <div class="inline" style="margin-top:8px"><a class="btn${connectedFree(st).length || anyAI(st) ? '' : ' pri'}" href="#/connect">${connectedFree(st).length ? 'Connect another free AI' : 'Connect a free AI'}</a>
+          <span class="sub">Gemini, Groq, NVIDIA, OpenRouter, or AI on your own computer (Ollama, LM Studio). Step-by-step help included.</span></div></div>
+      ${teamPanel(st)}
+    </section>
+    <section class="sset" aria-labelledby="s2"><h2 id="s2">Explanations</h2>
+      <div class="field"><div class="flabel">Where you’re starting</div>
+        <div class="seg" id="level">${[['new', 'Never written code'], ['read', 'I can read some code'], ['write', 'I write code']].map(([v, t]) => `<button data-v="${v}" class="${set.level === v ? 'on' : ''}">${t}</button>`).join('')}</div>
+        <div class="sub" style="margin-top:6px">Changes how much the explanations assume.</div></div>
+      <div class="field"><div class="flabel">How much AI each part gets</div>
+        <div class="seg" id="bmode">${[['auto', 'Match how complex it is'], ['fixed', 'Same for every part']].map(([v, t]) => `<button data-v="${v}" class="${(set.budgetMode || 'auto') === v ? 'on' : ''}">${t}</button>`).join('')}</div>
+        <div class="sub" style="margin-top:6px">${(set.budgetMode || 'auto') === 'auto' ? 'Simple parts (config, short components) get a light model and little thinking. Complex parts (login, payments, lots of if/else or async code) get your strongest AI and more thinking. Saves your limits.' : 'Every part uses the same model and light thinking.'}</div></div>
+    </section>
+    <section class="sset" aria-labelledby="s3"><h2 id="s3">Limits</h2>
+      <div class="field"><label class="flabel" for="cap">Safety stop for subscriptions</label>
+        <div class="inline"><span class="muted">Don’t start AI work that would push my weekly limit past</span><input class="numin" id="cap" type="number" min="5" max="100" value="${set.weeklyCap}"><span class="muted">%</span></div></div>
+    </section>
+    <footer class="sfoot sub">Unvibe runs on this computer while you use it. <button class="link" id="quit">Stop Unvibe</button></footer>
+  </div></div>`;
   bindTeam();
-  $('#src').onkeydown = (e) => { if (e.key === 'Enter') doScan(); };
-  $('#refreshAI').onclick = async () => { await refreshState(true); renderHome(); };
+  $('#refreshAI').onclick = async () => { await refreshState(true); renderSettings(); };
   $$('[data-login]').forEach((b) => b.onclick = async (e) => {
     e.preventDefault();
     const r = await api('POST', `/api/providers/${b.dataset.login}/login`);
@@ -468,21 +504,21 @@ function renderHome() {
   });
   $$('[data-usage]').forEach((b) => b.onclick = async (e) => {
     e.preventDefault(); b.disabled = true; b.textContent = 'Checking…';
-    try { await api('POST', `/api/providers/${b.dataset.usage}/usage`); await refreshState(true); renderHome(); } catch (er) { toast(er.message); b.disabled = false; }
+    try { await api('POST', `/api/providers/${b.dataset.usage}/usage`); await refreshState(true); renderSettings(); } catch (er) { toast(er.message); b.disabled = false; }
   });
-  $$('input[name=prov]').forEach((r) => r.onchange = async () => { S.state.settings = await api('POST', '/api/settings', { provider: r.value }); await refreshState().catch(() => {}); window.dispatchEvent(new Event('unvibe-routes')); });
+  $$('input[name=prov]').forEach((r) => r.onchange = async () => { S.state.settings = await api('POST', '/api/settings', { provider: r.value }); await refreshState().catch(() => {}); window.dispatchEvent(new Event('unvibe-routes')); renderSettings(); });
   $('#level').onclick = async (e) => {
     const b = e.target.closest('button'); if (!b) return;
     $$('#level button').forEach((x) => x.classList.toggle('on', x === b));
     S.state.settings = await api('POST', '/api/settings', { level: b.dataset.v });
   };
+  $$('#bmode button').forEach((b) => b.onclick = async () => { S.state.settings = await api('POST', '/api/settings', { budgetMode: b.dataset.v }); renderSettings(); });
+  $('#cap').onchange = async (e) => { const v = Math.max(5, Math.min(100, +e.target.value || 80)); S.state.settings = await api('POST', '/api/settings', { weeklyCap: v }); };
   $('#quit').onclick = async () => {
     if (!confirm('Stop Unvibe? Your progress is saved. Open it again from the Unvibe icon on your desktop.')) return;
     await api('POST', '/api/quit').catch(() => {});
     view.innerHTML = '<div class="empty"><h2 style="font-size:18px;margin:0 0 6px">Unvibe stopped.</h2><p class="muted">You can close this tab. Open it again from the Unvibe icon on your desktop.</p></div>';
   };
-  $$('#bmode button').forEach((b) => b.onclick = async () => { S.state.settings = await api('POST', '/api/settings', { budgetMode: b.dataset.v }); render(); });
-  $('#cap').onchange = async (e) => { const v = Math.max(5, Math.min(100, +e.target.value || 80)); S.state.settings = await api('POST', '/api/settings', { weeklyCap: v }); };
 }
 
 // ---------------- overview / analyze ----------------
@@ -1166,7 +1202,7 @@ function renderConnect(sel) {
   };
   view.innerHTML = `<div class="conn">
     <aside class="clist">
-      <div style="padding:0 16px 12px"><a class="link" href="#/">← Back</a><h2 style="margin:10px 0 2px;font-size:17px">Connect a free AI</h2><div class="sub">Pick one. Each has step-by-step help.</div></div>
+      <div style="padding:0 16px 12px"><a class="link" href="#/settings">← Settings</a><h2 style="margin:10px 0 2px;font-size:17px">Connect a free AI</h2><div class="sub">Pick one. Each has step-by-step help.</div></div>
       ${GROUPS_FREE.map(([g, ids]) => `<div class="k" style="padding:12px 16px 4px">${g}</div>${ids.map((id) => `<a class="citem ${id === sel ? 'on' : ''}" href="#/connect/${id}">${dot(id)}<div><div class="cn">${esc(cat[id].name)}${st.settings.provider === id ? ' <span class="tag" style="color:var(--acc);border-color:var(--acc-line)">in use</span>' : ''}</div><div class="ct">${esc(cat[id].tagline)}</div></div></a>`).join('')}`).join('')}
     </aside>
     <section class="cdetail" id="cd"></section></div>`;
@@ -1183,7 +1219,7 @@ function renderConnectDetail(p) {
       <div><b>● Connected</b> · model <select id="mdl" class="sel">${[...new Set([x.model, ...(x.models || [])])].filter(Boolean).map((m) => `<option ${m === x.model ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>
       ${x.keyMasked ? `<span class="sub mono" style="margin-left:8px">key ${esc(x.keyMasked)}</span>` : ''}</div>
       ${x.usage?.daily ? `<div class="lims" style="max-width:360px"><span>Today</span><span class="bar"><i style="width:${Math.min(100, x.usage.daily.usedPct)}%"></i></span><span>${pct(x.usage.daily.usedPct)}</span></div>` : ''}
-      <div class="inline" style="margin-top:10px">${inUse ? '<span class="btn" style="cursor:default">✓ Unvibe is using this AI</span>' : '<button class="btn pri" id="use">Use this AI</button>'}<a class="btn" href="#/">Done</a><button class="link" id="disc" style="color:var(--dim)">Disconnect</button></div>
+      <div class="inline" style="margin-top:10px">${inUse ? '<span class="btn" style="cursor:default">✓ Unvibe is using this AI</span>' : '<button class="btn pri" id="use">Use this AI</button>'}<a class="btn" href="#/settings">Done</a><button class="link" id="disc" style="color:var(--dim)">Disconnect</button></div>
     </div>`;
   const stepsList = (extraFirst) => `<ol class="steps2">${p.steps.map((t, i) => `<li><span>${esc(t)}</span>${i === 0 && extraFirst ? extraFirst : ''}</li>`).join('')}</ol>`;
   let body = '';
