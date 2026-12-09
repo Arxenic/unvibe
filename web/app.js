@@ -611,8 +611,13 @@ async function renderWork(lid) {
   }
   // "What is this function for": shown while the cursor is inside a function the explanation described.
   // The purpose and what it changes stay visible; inputs, result and callers fold away so the block explanation below stays in view.
+  // Remembers whether "Inputs, result, used by" was opened, for as long as the same function stays selected.
+  // Typing re-renders the panel on every keystroke, so without this the fold would snap shut each time.
+  let fmoreKey = '', fmoreOpen = false;
   function functionCard(f, kind) {
     if (!f || kind === 'commands') return '';
+    const key = `${f.name}:${f.startLine}-${f.endLine}`;
+    if (key !== fmoreKey) { fmoreKey = key; fmoreOpen = false; }
     const none = (v) => (!v || /^(none|nothing|n\/a|-)\.?$/i.test(v.trim()) ? '' : v);
     const row = (k, v) => (v ? `<div class="fr"><span class="k">${k}</span><span>${esc(v)}</span></div>` : '');
     const ins = f.inputs?.length ? `<div class="fr"><span class="k">Takes</span><ul>${f.inputs.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>` : '';
@@ -620,7 +625,7 @@ async function renderWork(lid) {
     const more = ins + row('Gives back', f.returns) + by;
     return `<section class="fncard"><div class="fh"><span class="mono fname">${esc(f.name)}</span><span class="ex-lines">${lineLabel(f.startLine, f.endLine)}</span></div>
       <p class="fp"><span class="k">What it is for</span>${esc(f.purpose)}</p>${row('Changes outside itself', none(f.sideEffects))}
-      ${more ? `<details class="fmore"><summary>Inputs, result, used by</summary>${more}</details>` : ''}</section>`;
+      ${more ? `<details class="fmore"${fmoreOpen ? ' open' : ''}><summary>Inputs, result, used by</summary>${more}</details>` : ''}</section>`;
   }
   function renderExplain(n) {
     const ex = $('#ex');
@@ -655,6 +660,7 @@ async function renderWork(lid) {
       ${lesson.kind === 'commands' && b.parts?.length > 1 ? `<details class="wbwd"><summary>What each part of the command means</summary><div class="wbw">${b.parts.map((x) => `<div><span class="mono">${esc(x.text)}</span><p>${esc(x.what).replace(/`([^`]+)`/g, '<span class="mono">$1</span>')}</p></div>`).join('')}</div></details>` : ''}
       ${related ? `<section><div class="k">Connected to</div><div class="links">${related}</div></section>` : ''}${fc}`;
     const pk = $('#peek'); if (pk) pk.onclick = () => ED.reveal(n);
+    const fm = ex.querySelector('details.fmore'); if (fm) fm.ontoggle = () => { fmoreOpen = fm.open; };
   }
   function renderCheck() {
     const ck = $('#ck'); if (!ck || !ED) return;
