@@ -200,8 +200,11 @@ function provRow(p, st, settings) {
 }
 
 // ---- GitHub: connect, then pick one of your own repos (public or private) ----
+let ghGen = 0, ghRoutesHandler = null; // ghGen: a response for an older panel or account must never draw into a newer one
 async function bindGithub() {
   const box = $('#ghbox'); if (!box) return;
+  ++ghGen;
+  if (ghRoutesHandler) window.removeEventListener('unvibe-routes', ghRoutesHandler);
   let st; try { st = await api('GET', '/api/github/status'); } catch { box.hidden = true; return; }
   const fmtDate = (d) => (d || '').slice(0, 10);
   const exposure = () => {
@@ -214,9 +217,11 @@ async function bindGithub() {
     const e = exposure(), names = (a) => a.map((i) => esc(NAME[i])).join(', ');
     if (e.free.length) return `<b>Private repo.</b> Its code will be sent to ${names([...e.sub, ...e.free])}. Free AIs (${names(e.free)}) may keep or train on what you send. For private code, set “One AI” to Claude below, or turn on “Keep my code on this computer”.`;
     if (e.sub.length) return `<b>Private repo.</b> Its code will be sent to ${names(e.sub)} through your own subscription. It is not stored by Unvibe anywhere except this computer.`;
+    if (e.local.length) return `<b>Private repo.</b> Its code is processed by ${names(e.local)} on this computer and does not leave it.`;
     return `<b>Private repo.</b> Connect an AI first; until you choose, nothing is sent. Unvibe keeps the downloaded copy on this computer.`;
   };
   const drawOff = () => {
+    ++ghGen;
     box.innerHTML = `<label class="k">Or pick from your GitHub</label>
       <div class="sub" style="margin:0 0 8px">Choose from your own repos, public or private. The token stays on this computer, in a file only you can read.</div>
       <button class="btn" id="ghOpen" aria-expanded="false" aria-controls="ghForm">Connect GitHub</button>
@@ -243,21 +248,28 @@ async function bindGithub() {
     $('#ghRecheck').onclick = async () => { st = await api('GET', '/api/github/status').catch(() => st); if (st.connected) drawOn(); else toast('No GitHub CLI login found yet.'); };
   };
   const drawOn = async () => {
+    const mine = ++ghGen;
     box.innerHTML = `<label class="k" for="ghQ">Pick from your GitHub</label>
       <div class="inline" style="margin:0 0 8px"><span class="sub">Signed in as <b>${esc(st.login || 'GitHub')}</b>${st.source === 'gh' ? ' (GitHub CLI)' : ''}</span>
         <button class="link" id="ghRefresh">Refresh</button>${st.source === 'token' ? '<button class="link" id="ghOff">Disconnect</button>' : ''}</div>
       <input id="ghQ" class="ghq" placeholder="Search your repos" spellcheck="false" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="ghList">
       <div class="ghlist" id="ghList" role="listbox" aria-label="Your GitHub repos"><div class="sub" style="padding:10px">Loading your repos…</div></div>
       <div class="ghnote" id="ghNote" role="status" aria-live="polite" hidden></div>`;
-    let repos = [];
+    let repos = [], selected = null;
     const rows = () => $$('#ghList .ghrow');
-    const pick = (full) => {
+    const showNote = () => { const n = $('#ghNote'); if (!n) return; const html = selected ? noteFor(selected) : ''; n.hidden = !html; n.innerHTML = html; };
+    const pick = async (full) => {
       const r = repos.find((x) => x.fullName === full); if (!r) return;
       $('#src').value = r.fullName;
       rows().forEach((x) => x.setAttribute('aria-selected', String(x.dataset.r === full)));
-      const n = $('#ghNote'), html = noteFor(r); n.hidden = !html; n.innerHTML = html;
+      selected = r;
+      showNote();
       $('#scanBtn').focus();
+      await refreshState().catch(() => {}); // the notice must reflect the AI that will really be used now
+      if (mine === ghGen) showNote();
     };
+    ghRoutesHandler = () => { if (mine === ghGen) showNote(); }; // the AI choice changed after the repo was picked
+    window.addEventListener('unvibe-routes', ghRoutesHandler);
     const draw = () => {
       const q = $('#ghQ').value.trim().toLowerCase();
       const shown = repos.filter((r) => !q || r.fullName.toLowerCase().includes(q) || r.description.toLowerCase().includes(q)).slice(0, 60);
@@ -268,8 +280,8 @@ async function bindGithub() {
         : `<div class="sub" style="padding:10px">${repos.length ? 'No repo matches that.' : 'No repos found for this account.'}</div>`;
     };
     const load = async (refresh) => {
-      try { const r = await api('GET', `/api/github/repos${refresh ? '?refresh=1' : ''}`); repos = r.repos; draw(); }
-      catch (e) { $('#ghList').innerHTML = `<div class="err" style="padding:10px" role="alert">${esc(e.message)}</div>`; }
+      try { const r = await api('GET', `/api/github/repos${refresh ? '?refresh=1' : ''}`); if (mine !== ghGen) return; repos = r.repos; draw(); }
+      catch (e) { if (mine !== ghGen) return; $('#ghList').innerHTML = `<div class="err" style="padding:10px" role="alert">${esc(e.message)}</div>`; }
     };
     $('#ghList').onclick = (e) => { const b = e.target.closest('.ghrow'); if (b) pick(b.dataset.r); };
     $('#ghQ').oninput = draw;
@@ -347,7 +359,7 @@ function renderHome() {
     e.preventDefault(); b.disabled = true; b.textContent = 'Checking…';
     try { await api('POST', `/api/providers/${b.dataset.usage}/usage`); await refreshState(true); renderHome(); } catch (er) { toast(er.message); b.disabled = false; }
   });
-  $$('input[name=prov]').forEach((r) => r.onchange = async () => { S.state.settings = await api('POST', '/api/settings', { provider: r.value }); renderTop(); });
+  $$('input[name=prov]').forEach((r) => r.onchange = async () => { S.state.settings = await api('POST', '/api/settings', { provider: r.value }); await refreshState().catch(() => {}); window.dispatchEvent(new Event('unvibe-routes')); });
   $('#level').onclick = async (e) => {
     const b = e.target.closest('button'); if (!b) return;
     $$('#level button').forEach((x) => x.classList.toggle('on', x === b));
@@ -419,7 +431,7 @@ function renderOverview() {
       <div style="margin-top:22px"><a class="link" href="#/">← All projects</a> <button class="link" id="del" style="margin-left:14px;color:var(--dim)">Remove</button></div>
     </div>
     <div class="right" id="ovRight"></div></div>`;
-  $('#del').onclick = async () => { if (!confirm('Remove this project from Unvibe? Your repo is not touched.')) return; await api('DELETE', `/api/projects/${p.meta.id}`); S.state = null; location.hash = '#/'; };
+  $('#del').onclick = async () => { if (!confirm(p.meta.kind === 'git' ? 'Remove this project from Unvibe? Your repo on GitHub is not touched. The copy Unvibe downloaded is deleted too, unless you have run the app (then it is kept, because it holds your app’s data).' : 'Remove this project from Unvibe? Your folder is not touched.')) return; await api('DELETE', `/api/projects/${p.meta.id}`); S.state = null; location.hash = '#/'; };
   const right = $('#ovRight');
   if (!inv.totals.codeFiles) { right.innerHTML = `<div class="muted">No code found in this repo. Check the URL or folder.</div>`; return; }
   if (!prov?.loggedIn) { right.innerHTML = `<div class="est"><div class="big" style="font-size:18px">Connect an AI first</div><p class="muted">Sign in to Claude or ChatGPT, or connect a free AI. No subscription needed.</p><div class="inline"><a class="btn pri" href="#/connect">Connect a free AI</a><a class="btn" href="#/">Sign in to a subscription</a></div></div>`; return; }

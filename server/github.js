@@ -10,13 +10,24 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { HOME, readJSON, writeJSON } from './config.js';
+import { HOME, readJSON } from './config.js';
 import { filterRepos, looksLikeToken, shapeRepos } from './githubfmt.js';
 
 const FILE = path.join(HOME, 'github.json');
 // Environment-only on purpose (tests point it at a fake server). The settings endpoint cannot change it.
 const API = (process.env.UNVIBE_GITHUB_API || 'https://api.github.com').replace(/\/+$/, '');
 const PAGES = 3, PER_PAGE = 100; // up to 300 repos, newest activity first
+
+// The token is never in a file other users can read, not even briefly: the temporary file is created owner-only
+// ('wx' fails instead of reusing an old file that may have wider permissions), then renamed into place.
+function writePrivate(file, data) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = file + '.tmp';
+  try { fs.unlinkSync(tmp); } catch {} // an old temp file may have wider permissions; never reuse it
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600, flag: 'wx' });
+  try { fs.chmodSync(tmp, 0o600); } catch {} // Windows has no such mode; harmless there
+  fs.renameSync(tmp, file);
+}
 
 const saved = () => readJSON(FILE, null);
 export function tokenForGit() { const s = saved(); return s?.token && looksLikeToken(s.token) ? s.token : null; }
@@ -67,8 +78,7 @@ export async function connect(token) {
   if (!looksLikeToken(token)) throw err(400, 'That doesn’t look like a GitHub token. Paste the whole thing, with no spaces.');
   const me = await api('/user', token);
   if (!me?.login) throw err(502, 'GitHub didn’t say who this token belongs to.');
-  writeJSON(FILE, { token, login: String(me.login).slice(0, 39), savedAt: new Date().toISOString() });
-  try { fs.chmodSync(FILE, 0o600); } catch {}
+  writePrivate(FILE, { token, login: String(me.login).slice(0, 39), savedAt: new Date().toISOString() });
   repoCache = { t: 0, key: '', rows: [] };
   return { connected: true, source: 'token', login: me.login };
 }
