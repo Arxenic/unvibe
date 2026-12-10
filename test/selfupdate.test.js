@@ -54,10 +54,23 @@ test('a data folder inside the app folder is never touched', async () => {
   assert.equal(r(path.join(app, 'server/index.js')), 'new server');
 });
 
-test('refuses when the data folder is the app folder itself', async () => {
-  const app = oldApp();
-  await assert.rejects(go(app, release(), { protect: [app] }), /same folder as the app/);
+test('refuses when the data folder is the app folder itself, before touching even the scratch folder', async () => {
+  const app = oldApp(), work = path.join(app, 'update-tmp');          // with data folder = app folder, the scratch folder lives inside it
+  w(path.join(work, 'sentinel.txt'), 'keep me');
+  await assert.rejects(go(app, release(), { protect: [app], workDir: work }), /same folder as the app/);
+  assert.equal(r(path.join(work, 'sentinel.txt')), 'keep me');
   assert.equal(r(path.join(app, 'server/index.js')), 'old server');
+});
+
+test('a leftover backup that cannot be moved aside stops the update and is not deleted', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
+  const app = oldApp(), parent = mk(), work = path.join(parent, 'work');
+  w(path.join(work, 'old/server/index.js'), 'rescue me');
+  fs.chmodSync(parent, 0o555);                                         // renaming the scratch folder is not allowed
+  try {
+    await assert.rejects(go(app, release(), { workDir: work }), /could not be moved aside/);
+    assert.equal(r(path.join(work, 'old/server/index.js')), 'rescue me');
+    assert.equal(r(path.join(app, 'server/index.js')), 'old server');
+  } finally { fs.chmodSync(parent, 0o755); }
 });
 
 test('if putting the old version back also fails, the backup is kept and its location reported', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {

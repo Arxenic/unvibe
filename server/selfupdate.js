@@ -51,12 +51,15 @@ function findRoot(dir) {
 
 export async function updateFiles({ appDir, sha, repo, workDir, protect = [], fetchFn = (...a) => fetch(...a), tarballUrl = `https://codeload.github.com/${repo}/tar.gz/${sha}`, extract = (file, dest) => run(tarBin(), ['-xzf', file, '-C', dest]) }) {
   if (!isSha(sha)) throw err('No update to install.');
-  if (fs.existsSync(path.join(workDir, 'old'))) { try { fs.renameSync(workDir, `${workDir}-saved-${Date.now()}`); } catch {} }   // a backup left by an update that could not be undone: never delete it
+  if (protect.some((x) => path.resolve(x) === path.resolve(appDir))) throw err('Unvibe keeps your projects and settings in the same folder as the app, so it can\'t safely replace its files by itself. Update it by hand instead.');
+  if (fs.existsSync(path.join(workDir, 'old'))) {                                          // a backup left by an update that could not be undone: never delete it
+    try { fs.renameSync(workDir, `${workDir}-saved-${Date.now()}`); }
+    catch { throw err(`A previous update left a backup of the old version in ${path.join(workDir, 'old')} and it could not be moved aside, so nothing was changed. Please move or copy that folder somewhere safe and try again.`); }
+  }
   fs.rmSync(workDir, { recursive: true, force: true });
   const unpack = path.join(workDir, 'new'), backup = path.join(workDir, 'old'), tgz = path.join(workDir, 'update.tar.gz');
   fs.mkdirSync(unpack, { recursive: true });
   let touched = false, keepWork = false;
-  if (protect.some((x) => path.resolve(x) === path.resolve(appDir))) throw err('Unvibe keeps your projects and settings in the same folder as the app, so it can\'t safely replace its files by itself. Update it by hand instead.');
   const skip = [workDir, ...protect];
   const oldFiles = walk(appDir, '', skip);
   try {
