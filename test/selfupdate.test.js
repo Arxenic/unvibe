@@ -32,15 +32,17 @@ function oldApp() {
   w(path.join(d, 'web/index.html'), 'old html'); w(path.join(d, 'web/removed-later.js'), 'stale'); w(path.join(d, '.unvibe-build.json'), '{"sha":"' + 'a'.repeat(40) + '"}');
   return d;
 }
-const serve = (bytes, status = 200) => async () => ({ ok: status === 200, status, arrayBuffer: async () => bytes });
+const serve = (bytes, status = 200, headers = {}) => async () => ({ ok: status === 200, status, headers: { get: (k) => headers[k.toLowerCase()] ?? null }, arrayBuffer: async () => bytes });
 const go = (app, bytes, extra = {}) => updateFiles({ appDir: app, sha: SHA, repo: 'o/r', workDir: path.join(mk(), 'work'), fetchFn: serve(bytes), ...extra });
 
 test('files update: new files in, old files updated, stale files gone, build stamp moved on, scratch folder cleaned', async () => {
   const app = oldApp(), work = path.join(mk(), 'work');
+  w(path.join(app, 'gone/deep/x.js'), 'old');
   await go(app, release(), { workDir: work });
   assert.equal(r(path.join(app, 'server/index.js')), 'new server');
   assert.equal(r(path.join(app, 'web/added.js')), 'added');
   assert.equal(fs.existsSync(path.join(app, 'web/removed-later.js')), false);
+  assert.equal(fs.existsSync(path.join(app, 'gone')), false);                      // a folder the new version dropped entirely is removed too
   assert.equal(JSON.parse(r(path.join(app, '.unvibe-build.json'))).sha, SHA);
   assert.equal(fs.existsSync(work), false);
 });
@@ -93,6 +95,7 @@ test('a failed download, a failed unpack, a bad commit ID: friendly error, nothi
   const app = oldApp();
   await assert.rejects(go(app, Buffer.alloc(0), { fetchFn: serve(null, 404) }), /Could not download/);
   await assert.rejects(go(app, Buffer.from('not a tarball')), /Could not unpack/);
+  await assert.rejects(go(app, Buffer.alloc(0), { fetchFn: serve(Buffer.alloc(0), 200, { 'content-length': String(500 * 1024 * 1024) }) }), /not what Unvibe expected/);   // too big: refused before reading
   await assert.rejects(updateFiles({ appDir: app, sha: 'main', repo: 'o/r', workDir: mk() }), /No update/);
   assert.equal(r(path.join(app, 'server/index.js')), 'old server');
 });
@@ -125,6 +128,10 @@ test('git copies update with a fast-forward pull, and refuse when there is work 
   await updateGit({ appDir: a, sha: target });
   assert.equal(r(path.join(a, 'f.txt')), '2');
   await assert.rejects(updateGit({ appDir: a, sha: target }), /Nothing new came in/);          // already there
+  // a checkout on another branch is never moved
+  const a3 = path.join(mk(), 'a3'); git(base, 'clone', '-q', origin, a3); git(a3, 'reset', '-q', '--hard', 'HEAD~1'); git(a3, 'checkout', '-q', '-b', 'my-work');
+  await assert.rejects(updateGit({ appDir: a3, sha: target }), /branch "my-work", not main/);
+  assert.equal(r(path.join(a3, 'f.txt')), '1');
   // a branch that moved on after the update was announced is not installed
   w(path.join(b, 'f.txt'), '3'); git(b, 'commit', '-qam', 'three'); git(b, 'push', '-q', 'origin', 'HEAD:main');
   const a2 = path.join(mk(), 'a2'); git(base, 'clone', '-q', origin, a2); git(a2, 'reset', '-q', '--hard', 'HEAD~2');

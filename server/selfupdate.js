@@ -2,9 +2,11 @@
 //
 //   installer / zip copy:  download the exact commit GitHub told us about, check it really is Unvibe, copy its files over
 //                          this copy (with a backup, restored if anything goes wrong), then restart.
-//   git checkout:          `git pull --ff-only`, only when there is nothing of the person's own to lose.
+//   git checkout on main:  fetch, then fast-forward to exactly the announced commit, only when there is nothing of the
+//                          person's own to lose.
 //
-// Projects, settings and keys live in the data folder, never in the app folder, so they are not touched.
+// Projects, settings and keys live in the data folder. The data folder is never copied over or deleted, even when it sits
+// inside the app folder, and an update is refused if the data folder IS the app folder.
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,6 +33,10 @@ function walk(dir, rel = '', skip = []) {
   }
   return out;
 }
+// After removing a file, also remove the folders it leaves empty (never the app folder itself).
+const pruneEmpty = (root, rel) => {
+  for (let d = path.dirname(rel); d && d !== '.'; d = path.dirname(d)) { try { fs.rmdirSync(path.join(root, d)); } catch { return; } }
+};
 const copyFile = (from, to) => { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to); };
 const tarBin = () => {
   if (process.platform === 'win32') { const t = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'); if (fs.existsSync(t)) return t; }
@@ -65,17 +71,19 @@ export async function updateFiles({ appDir, sha, repo, workDir, protect = [], fe
   try {
     const r = await fetchFn(tarballUrl, { headers: { 'User-Agent': 'unvibe' }, signal: AbortSignal.timeout(60_000) });
     if (!r.ok) throw err('Could not download the update right now. Try again in a moment.');
+    if (Number(r.headers?.get?.('content-length')) > MAX_BYTES) throw err('The download was not what Unvibe expected, so nothing was changed.');
     const buf = Buffer.from(await r.arrayBuffer());
     if (!buf.length || buf.length > MAX_BYTES) throw err('The download was not what Unvibe expected, so nothing was changed.');
     fs.writeFileSync(tgz, buf);
     try { await extract(tgz, unpack); } catch { throw err('Could not unpack the update, so nothing was changed.'); }
     const root = findRoot(unpack);
     const newFiles = walk(root);
-    for (const f of oldFiles) copyFile(path.join(appDir, f), path.join(backup, f));       // keep the old version until we know it worked
+    try { for (const f of oldFiles) copyFile(path.join(appDir, f), path.join(backup, f)); }   // keep the old version until we know it worked
+    catch { throw err('Could not make a safety copy of the current version (is the disk full?), so nothing was changed.'); }
     touched = true;
     for (const f of newFiles) copyFile(path.join(root, f), path.join(appDir, f));
     const keep = new Set(newFiles);
-    for (const f of oldFiles) if (!keep.has(f)) fs.rmSync(path.join(appDir, f), { force: true });   // files the new version no longer has
+    for (const f of oldFiles) if (!keep.has(f)) { fs.rmSync(path.join(appDir, f), { force: true }); pruneEmpty(appDir, f); }   // files the new version no longer has
     fs.writeFileSync(path.join(appDir, '.unvibe-build.json'), JSON.stringify({ sha, channel: 'installer' }));
     return { files: newFiles.length };
   } catch (e) {
@@ -97,6 +105,8 @@ export async function updateGit({ appDir, sha }) {
   try { await git(['--version']); } catch { throw err('Git is not available here.'); }
   const dirty = (await git(['status', '--porcelain', '--untracked-files=no'])).trim();
   if (dirty) throw err('This folder has changes of your own that an update could overwrite. Commit or stash them first.');
+  const branch = (await git(['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
+  if (branch !== 'main' && branch !== 'HEAD') throw err(`This folder is on the branch "${branch}", not main, so Unvibe won't move it. Switch to main to update.`);
   const head = async () => (await git(['rev-parse', 'HEAD'])).trim();
   const before = await head();
   try { await git(['fetch', '--quiet']); }

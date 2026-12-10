@@ -110,7 +110,7 @@ export function createUpdater({
     const r = s.result;
     return {
       ...out, available: visible(r, s.dismissedSha), pending: true, behind: r.behind, titles: r.titles, more: r.more, date: r.date, diverged: r.diverged,
-      latest: r.latest, how: howTo(build.kind, platform), canApply: true,
+      latest: r.latest, how: howTo(build.kind, platform),
       url: repo && isSha(build.sha) ? `https://github.com/${repo}/compare/${build.sha}...main` : null,
     };
   }

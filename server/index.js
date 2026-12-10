@@ -115,7 +115,7 @@ route('POST', '/api/update/check', async () => { await updater.check({ force: tr
 route('POST', '/api/update/apply', async (req) => {
   if (!beginUpdate()) throw httpErr(409, 'Unvibe is still working on something (or already updating). Update when it has finished.');
   try { await updater.apply(); } catch (e) { endUpdate(); throw e; }      // on success it stays locked until the restart
-  restartSelf({ port: req.socket.localPort });
+  try { restartSelf({ port: req.socket.localPort }); } catch (e) { console.error('restart failed: ' + (e.message || e)); }   // still stop: never keep running old code over new files
   console.log('\n  Updated. Unvibe keeps running in the background and opens again in a few seconds.\n  To stop it, use Settings → Stop Unvibe in the page.\n');
   setTimeout(() => process.exit(0), 400);                    // the page waits for the new copy to answer, then reloads itself
   return { ok: true, boot: BOOT };

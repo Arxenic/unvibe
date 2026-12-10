@@ -107,7 +107,7 @@ async function route() {
 }
 window.addEventListener('hashchange', route);
 // The first background check finishes a few seconds after start-up: pick its answer up (this reads what the server already knows; it never asks GitHub).
-setTimeout(() => refreshUpdate(), 8000);
+setTimeout(() => { if (!S.installing) refreshUpdate(); }, 8000);
 setInterval(() => { if (!S.installing && !document.hidden) refreshUpdate(); }, 5 * 60_000);
 
 // ---------------- updates ----------------
@@ -121,6 +121,8 @@ function renderUpdate() {
   if (!u?.available) { chip.hidden = true; try { pan.hidePopover(); } catch {} return; }
   chip.hidden = false;
   if (!('popover' in HTMLElement.prototype)) { chip.removeAttribute('popovertarget'); chip.onclick = () => { location.hash = '#/settings'; }; return; }
+  if (S.installing || (pan.matches(':popover-open') && pan.dataset.latest === u.latest)) return;   // don't redraw under the learner's hands
+  pan.dataset.latest = u.latest;
   pan.innerHTML = `<h2>Update available</h2>
     <p class="sub">${u.behind === 1 ? 'There is 1 new change' : `There are ${u.behind} new changes`} since the version on this computer.</p>
     ${u.titles.length ? `<ul class="updlist">${u.titles.map((t) => `<li>${esc(t)}</li>`).join('')}${u.more ? `<li class="more">and ${u.more} more</li>` : ''}</ul>` : ''}
