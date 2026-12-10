@@ -135,6 +135,7 @@ function updateSection(set) {
   let line;
   if (set.updateCheck === false) line = 'Update check is off.';
   else if (u.known === false) line = 'Unvibe can’t tell which version this copy is (it wasn’t put here by the installer or by Git), so it can’t check.';
+  else if (u.comparable === false) line = 'This copy has changes the official Unvibe doesn’t have (or was built from a version GitHub doesn’t know), so it can’t be compared.';
   else if (u.pending) line = `<b>Update available:</b> ${u.behind === 1 ? '1 new change' : `${u.behind} new changes`}. ${esc(u.how.text)}${u.how.command ? ` <span class="mono">${esc(u.how.command)}</span>` : ''}`;
   else if (u.checkedAt) line = `You have the newest version. Checked ${esc(new Date(u.checkedAt).toLocaleString())}.`;
   else line = 'Not checked yet.';

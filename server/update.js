@@ -76,7 +76,7 @@ export function createUpdater({
     try {
       const c = await get(`${base}/repos/${repo}/compare/${build.sha}...main?per_page=1`);
       if (c.status === 403 || c.status === 429) return void save({ backoffUntil: t + DAY_MS });   // rate limited: try tomorrow
-      if (c.status === 404 || c.status === 422) return void save({ checkedAt: t, installedSha: build.sha, result: null });   // not a commit of this project (a fork, a local commit)
+      if (c.status === 404 || c.status === 422) return void save({ checkedAt: t, installedSha: build.sha, result: null, unknown: true });   // not a commit of this project (a fork, a local commit)
       if (!c.ok) return;                                               // GitHub having a bad moment: keep what we knew, retry later
       const cmp = await c.json();
       let result = null;
@@ -85,7 +85,7 @@ export function createUpdater({
         if (!r.ok) return;
         result = summarize(cmp, await r.json());
       }
-      save({ checkedAt: t, backoffUntil: 0, installedSha: build.sha, result });
+      save({ checkedAt: t, backoffUntil: 0, installedSha: build.sha, result, unknown: false });
     } catch (e) { log('update check failed: ' + (e.message || e)); }   // offline, timeout, bad JSON
   }
 
@@ -93,15 +93,15 @@ export function createUpdater({
   function check({ force = false } = {}) {
     if (!enabled()) return Promise.resolve();
     const s = read();
+    if (s.backoffUntil && now() < s.backoffUntil) return Promise.resolve();      // rate limited: nobody asks again until tomorrow
     if (!force && !due(s, now()) && s.installedSha === installedBuild(appDir)?.sha) return Promise.resolve();
-    if (force && s.backoffUntil && now() < s.backoffUntil) return Promise.resolve();
     return (inflight ||= run().finally(() => { inflight = null; }));
   }
 
   // What the page needs. Reads only what is already on disk, so it is instant and works offline.
   function status() {
     const on = enabled(), build = installedBuild(appDir), s = read();
-    const out = { enabled: on, known: !!build, kind: build?.kind || null, checkedAt: s.checkedAt || null, available: false };
+    const out = { enabled: on, known: !!build, comparable: !(s.unknown && s.installedSha === build?.sha), kind: build?.kind || null, checkedAt: s.checkedAt || null, available: false };
     if (!on || !build || s.installedSha !== build.sha || !s.result) return out;
     const r = s.result;
     return {

@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createUpdater, installedBuild, startBackground } from '../server/update.js';
-
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'unvibe-update-test-'));
+process.env.UNVIBE_HOME = path.join(base, 'home');            // so importing the server code never creates the real ~/.unvibe
+const { createUpdater, installedBuild, startBackground } = await import('../server/update.js');
 let n = 0;
 const mk = () => { const d = path.join(base, 'case' + n++); fs.mkdirSync(d, { recursive: true }); return d; };
 const w = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); };
@@ -112,7 +112,9 @@ test('stays silent: switch off, unknown version, a commit GitHub does not know, 
 
   gh = fakeGitHub({ cmpStatus: 404, compare: {} });            // a fork's or a local commit
   ({ u } = updaterFor(installerApp(), gh));
-  await u.check(); assert.equal(u.status().available, false);
+  await u.check();
+  assert.equal(u.status().available, false);
+  assert.equal(u.status().comparable, false);                  // Settings must not claim "newest version" here
 
   gh = fakeGitHub({ throws: true });                           // offline: must not throw, must not record a check
   ({ u } = updaterFor(installerApp(), gh));
@@ -128,6 +130,7 @@ test('rate limited: waits until tomorrow, even for "Check now"', async () => {
   const { u, clock } = updaterFor(installerApp(), gh);
   await u.check();
   await u.check({ force: true });
+  await u.check();                                              // a restart or the 6-hourly timer: also quiet
   assert.equal(gh.calls.length, 1);
   clock.t += 25 * 3600_000; await u.check();
   assert.equal(gh.calls.length, 2);
