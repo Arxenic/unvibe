@@ -159,7 +159,7 @@ function updateSection(set) {
   else line = 'Not checked yet.';
   return `<section class="sset" aria-labelledby="s4"><h2 id="s4">Updates</h2>
       <div class="field"><label class="tm"><input type="checkbox" id="updCheck" ${set.updateCheck === false ? '' : 'checked'}><span>Tell me when a newer Unvibe is available</span></label>
-        <div class="sub" style="margin-top:6px">Once a day Unvibe asks github.com whether newer changes exist. It sends nothing about you, your projects or your code, and it never downloads or changes anything by itself.</div></div>
+        <div class="sub" style="margin-top:6px">Once a day Unvibe asks github.com whether newer changes exist. It sends nothing about you, your projects or your code, and it only downloads something when you press “Update now”.</div></div>
       <div class="field"><div id="updLine">${line}</div>
         <div class="inline" style="margin-top:8px">${u.pending && set.updateCheck !== false ? '<button class="btn pri" id="updApply">Update now</button>' : ''}<button class="btn" id="updCheckNow" ${set.updateCheck === false || u.known === false ? 'disabled' : ''}>Check now</button><span class="sub" id="updSay" role="status" aria-live="polite"></span></div></div>
     </section>`;

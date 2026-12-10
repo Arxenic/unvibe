@@ -4,7 +4,7 @@
 //   - One small request to api.github.com (two, when an update exists). It sends no account, no token, no path,
 //     no project name and no identifier: only the commit ID of the installed copy, which is public.
 //   - It never blocks start-up or the page. Offline, rate-limited or unknown version: it stays silent.
-//   - It never downloads or changes anything. It only tells the learner how to update.
+//   - Checking never downloads or changes anything. Installing happens only when the learner presses "Update now" (see selfupdate.js).
 //   - Off with the switch in Settings, or with UNVIBE_NO_UPDATE_CHECK=1.
 import fs from 'node:fs';
 import path from 'node:path';
