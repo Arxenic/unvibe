@@ -5,6 +5,8 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+const TAR = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';   // not Git's tar, which misreads C:\ paths
+let hasGit = true; try { execFileSync('git', ['--version'], { stdio: 'pipe' }); } catch { hasGit = false; }
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'unvibe-selfupdate-test-'));
 process.env.UNVIBE_HOME = path.join(base, 'home');
@@ -21,7 +23,7 @@ function release(name = 'unvibe', files = {}) {                    // a .tar.gz 
   const all = { 'package.json': JSON.stringify({ name }), 'bin/unvibe.js': 'new bin', 'server/index.js': 'new server', 'web/index.html': 'new html', 'web/added.js': 'added', ...files };
   for (const [f, t] of Object.entries(all)) w(path.join(top, f), t);
   const out = path.join(d, 'r.tar.gz');
-  execFileSync('tar', ['-czf', out, '-C', d, `unvibe-${SHA}`]);
+  execFileSync(TAR, ['-czf', out, '-C', d, `unvibe-${SHA}`]);
   return fs.readFileSync(out);
 }
 function oldApp() {
@@ -41,6 +43,15 @@ test('files update: new files in, old files updated, stale files gone, build sta
   assert.equal(fs.existsSync(path.join(app, 'web/removed-later.js')), false);
   assert.equal(JSON.parse(r(path.join(app, '.unvibe-build.json'))).sha, SHA);
   assert.equal(fs.existsSync(work), false);
+});
+
+test('a data folder inside the app folder is never touched', async () => {
+  const app = oldApp(), data = path.join(app, '.data');
+  w(path.join(data, 'settings.json'), 'precious'); w(path.join(data, 'projects/p1/progress.json'), 'mine');
+  await go(app, release(), { protect: [data], workDir: path.join(data, 'update-tmp') });
+  assert.equal(r(path.join(data, 'settings.json')), 'precious');
+  assert.equal(r(path.join(data, 'projects/p1/progress.json')), 'mine');
+  assert.equal(r(path.join(app, 'server/index.js')), 'new server');
 });
 
 test('a download that is not Unvibe changes nothing', async () => {
@@ -68,7 +79,7 @@ test('if copying fails half way, the old version is put back', async () => {
   assert.equal(JSON.parse(r(path.join(app, '.unvibe-build.json'))).sha, 'a'.repeat(40));   // still claims the old version
 });
 
-test('git copies update with a fast-forward pull, and refuse when there is work of their own', async () => {
+test('git copies update with a fast-forward pull, and refuse when there is work of their own', { skip: !hasGit }, async () => {
   const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
   const git = (cwd, ...a) => execFileSync('git', a, { cwd, env, stdio: 'pipe' }).toString();
   const origin = mk(); git(origin, 'init', '-q', '--bare', '-b', 'main');
@@ -82,6 +93,7 @@ test('git copies update with a fast-forward pull, and refuse when there is work 
   git(a, 'checkout', '-q', 'f.txt');
   await updateGit({ appDir: a });
   assert.equal(r(path.join(a, 'f.txt')), '2');
+  await assert.rejects(updateGit({ appDir: a }), /Nothing new came in/);          // already up to date with what it follows
 });
 
 test('the restarted copy keeps the options, on the port we were actually using, without opening a new tab', () => {

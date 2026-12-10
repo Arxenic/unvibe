@@ -123,7 +123,7 @@ export function createUpdater({
     applying = true;
     try {
       if (build.kind === 'git') await doGit({ appDir });
-      else await doFiles({ appDir, sha: s.result.latest, repo, workDir: work, ...(tarballBase ? { tarballUrl: `${tarballBase}/${s.result.latest}` } : {}) });
+      else await doFiles({ appDir, sha: s.result.latest, repo, workDir: work, protect: [HOME], ...(tarballBase ? { tarballUrl: `${tarballBase}/${s.result.latest}` } : {}) });
       save({ result: null, installedSha: null, dismissedSha: null });   // forget: the restarted Unvibe will look again
       return { ok: true };
     } finally { applying = false; }

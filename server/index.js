@@ -116,6 +116,7 @@ route('POST', '/api/update/apply', async (req) => {
   if (runningJobs()) throw httpErr(409, 'Unvibe is still working on something. Update when it has finished.');
   await updater.apply();
   restartSelf({ port: req.socket.localPort });
+  console.log('\n  Updated. Unvibe keeps running in the background and opens again in a few seconds.\n  To stop it, use Settings → Stop Unvibe in the page.\n');
   setTimeout(() => process.exit(0), 400);                    // the page waits for the new copy to answer, then reloads itself
   return { ok: true, boot: BOOT };
 });

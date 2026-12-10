@@ -18,14 +18,15 @@ const run = (cmd, args, opts = {}) => new Promise((resolve, reject) => {
   execFile(cmd, args, { timeout: 60_000, windowsHide: true, maxBuffer: 4_000_000, ...opts }, (e, stdout, stderr) => (e ? reject(Object.assign(e, { stderr })) : resolve(stdout)));
 });
 
-function walk(dir, rel = '') {
+function walk(dir, rel = '', skip = []) {
   const out = [];
   let list = [];
   try { list = fs.readdirSync(path.join(dir, rel), { withFileTypes: true }); } catch { return out; }
   for (const e of list) {
     const r = rel ? `${rel}/${e.name}` : e.name;
     if (!rel && KEEP.has(e.name)) continue;
-    if (e.isDirectory()) out.push(...walk(dir, r));
+    if (skip.some((x) => path.resolve(x) === path.resolve(dir, r))) continue;      // e.g. the data folder, when it lives inside the app folder
+    if (e.isDirectory()) out.push(...walk(dir, r, skip));
     else if (e.isFile()) out.push(r);
   }
   return out;
@@ -48,13 +49,14 @@ function findRoot(dir) {
   return root;
 }
 
-export async function updateFiles({ appDir, sha, repo, workDir, fetchFn = (...a) => fetch(...a), tarballUrl = `https://codeload.github.com/${repo}/tar.gz/${sha}`, extract = (file, dest) => run(tarBin(), ['-xzf', file, '-C', dest]) }) {
+export async function updateFiles({ appDir, sha, repo, workDir, protect = [], fetchFn = (...a) => fetch(...a), tarballUrl = `https://codeload.github.com/${repo}/tar.gz/${sha}`, extract = (file, dest) => run(tarBin(), ['-xzf', file, '-C', dest]) }) {
   if (!isSha(sha)) throw err('No update to install.');
   fs.rmSync(workDir, { recursive: true, force: true });
   const unpack = path.join(workDir, 'new'), backup = path.join(workDir, 'old'), tgz = path.join(workDir, 'update.tar.gz');
   fs.mkdirSync(unpack, { recursive: true });
   let touched = false;
-  const oldFiles = walk(appDir);
+  const skip = [workDir, ...protect];
+  const oldFiles = walk(appDir, '', skip);
   try {
     const r = await fetchFn(tarballUrl, { headers: { 'User-Agent': 'unvibe' }, signal: AbortSignal.timeout(60_000) });
     if (!r.ok) throw err('Could not download the update right now. Try again in a moment.');
@@ -74,7 +76,7 @@ export async function updateFiles({ appDir, sha, repo, workDir, fetchFn = (...a)
   } catch (e) {
     if (touched) {                                                                         // put the old version back
       try {
-        for (const f of walk(appDir)) if (!oldFiles.includes(f)) fs.rmSync(path.join(appDir, f), { force: true });
+        for (const f of walk(appDir, '', skip)) if (!oldFiles.includes(f)) fs.rmSync(path.join(appDir, f), { force: true });
         for (const f of oldFiles) copyFile(path.join(backup, f), path.join(appDir, f));
       } catch {}
       throw err('The update could not be finished, so Unvibe was put back as it was. Please try again.');
@@ -88,8 +90,11 @@ export async function updateGit({ appDir }) {
   try { await git(['--version']); } catch { throw err('Git is not available here.'); }
   const dirty = (await git(['status', '--porcelain', '--untracked-files=no'])).trim();
   if (dirty) throw err('This folder has changes of your own that an update could overwrite. Commit or stash them first.');
+  const head = async () => (await git(['rev-parse', 'HEAD'])).trim();
+  const before = await head();
   try { await git(['pull', '--ff-only']); }
   catch (e) { throw err('Git could not update this folder by itself: ' + String(e.stderr || e.message).trim().split(/\r?\n/)[0].slice(0, 160)); }
+  if ((await head()) === before) throw err('Nothing new came in. This folder follows a different copy of Unvibe than the official one.');
   return {};
 }
 
@@ -98,7 +103,9 @@ export function restartArgs(argv, port) {
   const args = argv.slice(1).filter((a, i, all) => a !== '--port' && all[i - 1] !== '--port' && a !== '--no-open');
   return [...args, '--port', String(port), '--no-open'];
 }
-export function restartSelf({ port, argv = process.argv, execPath = process.execPath } = {}) {
-  const code = "const a=JSON.parse(process.argv[1]);setTimeout(()=>{require('node:child_process').spawn(process.execPath,a,{detached:true,stdio:'ignore',windowsHide:true}).unref()},1500)";
-  spawn(execPath, ['-e', code, JSON.stringify(restartArgs(argv, port))], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+export function restartSelf({ port, argv = process.argv, execPath = process.execPath, pid = process.pid } = {}) {
+  // wait until this process is really gone (its port is free), then start the new copy
+  const code = "const [a,pid]=JSON.parse(process.argv[1]);const t=Date.now();const go=()=>require('node:child_process').spawn(process.execPath,a,{detached:true,stdio:'ignore',windowsHide:true}).unref();"
+    + "const w=()=>{let alive=true;try{process.kill(pid,0)}catch{alive=false}if(!alive||Date.now()-t>15000)setTimeout(go,300);else setTimeout(w,200)};w()";
+  spawn(execPath, ['-e', code, JSON.stringify([restartArgs(argv, port), pid])], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
 }
