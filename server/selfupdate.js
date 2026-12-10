@@ -51,10 +51,12 @@ function findRoot(dir) {
 
 export async function updateFiles({ appDir, sha, repo, workDir, protect = [], fetchFn = (...a) => fetch(...a), tarballUrl = `https://codeload.github.com/${repo}/tar.gz/${sha}`, extract = (file, dest) => run(tarBin(), ['-xzf', file, '-C', dest]) }) {
   if (!isSha(sha)) throw err('No update to install.');
+  if (fs.existsSync(path.join(workDir, 'old'))) { try { fs.renameSync(workDir, `${workDir}-saved-${Date.now()}`); } catch {} }   // a backup left by an update that could not be undone: never delete it
   fs.rmSync(workDir, { recursive: true, force: true });
   const unpack = path.join(workDir, 'new'), backup = path.join(workDir, 'old'), tgz = path.join(workDir, 'update.tar.gz');
   fs.mkdirSync(unpack, { recursive: true });
-  let touched = false;
+  let touched = false, keepWork = false;
+  if (protect.some((x) => path.resolve(x) === path.resolve(appDir))) throw err('Unvibe keeps your projects and settings in the same folder as the app, so it can\'t safely replace its files by itself. Update it by hand instead.');
   const skip = [workDir, ...protect];
   const oldFiles = walk(appDir, '', skip);
   try {
@@ -74,27 +76,34 @@ export async function updateFiles({ appDir, sha, repo, workDir, protect = [], fe
     fs.writeFileSync(path.join(appDir, '.unvibe-build.json'), JSON.stringify({ sha, channel: 'installer' }));
     return { files: newFiles.length };
   } catch (e) {
-    if (touched) {                                                                         // put the old version back
-      try {
-        for (const f of walk(appDir, '', skip)) if (!oldFiles.includes(f)) fs.rmSync(path.join(appDir, f), { force: true });
-        for (const f of oldFiles) copyFile(path.join(backup, f), path.join(appDir, f));
-      } catch {}
+    if (touched) {                                                                         // put the old version back, as much as possible
+      let failed = 0;
+      const attempt = (fn) => { try { fn(); } catch { failed++; } };                       // one stubborn file must not stop the rest
+      for (const f of walk(appDir, '', skip)) if (!oldFiles.includes(f)) attempt(() => fs.rmSync(path.join(appDir, f), { force: true }));
+      for (const f of oldFiles) attempt(() => copyFile(path.join(backup, f), path.join(appDir, f)));
+      if (failed) { keepWork = true; throw err(`The update could not be finished, and ${failed} file${failed === 1 ? '' : 's'} could not be put back. A full copy of the previous version is saved in ${backup}. Please copy it over the app folder, or install Unvibe again.`); }
       throw err('The update could not be finished, so Unvibe was put back as it was. Please try again.');
     }
     throw e;
-  } finally { fs.rmSync(workDir, { recursive: true, force: true }); }
+  } finally { if (!keepWork) fs.rmSync(workDir, { recursive: true, force: true }); }
 }
 
-export async function updateGit({ appDir }) {
+export async function updateGit({ appDir, sha }) {
+  if (!isSha(sha)) throw err('No update to install.');
   const git = (args) => run('git', ['-C', appDir, ...args]);
   try { await git(['--version']); } catch { throw err('Git is not available here.'); }
   const dirty = (await git(['status', '--porcelain', '--untracked-files=no'])).trim();
   if (dirty) throw err('This folder has changes of your own that an update could overwrite. Commit or stash them first.');
   const head = async () => (await git(['rev-parse', 'HEAD'])).trim();
   const before = await head();
-  try { await git(['pull', '--ff-only']); }
+  try { await git(['fetch', '--quiet']); }
+  catch (e) { throw err('Git could not reach the server: ' + String(e.stderr || e.message).trim().split(/\r?\n/)[0].slice(0, 160)); }
+  // Update to exactly the version we told the learner about, not to whatever this folder happens to follow.
+  try { await git(['cat-file', '-e', `${sha}^{commit}`]); }
+  catch { throw err('This folder follows a different copy of Unvibe than the official one, so it can\'t be updated from here.'); }
+  try { await git(['merge', '--ff-only', sha]); }
   catch (e) { throw err('Git could not update this folder by itself: ' + String(e.stderr || e.message).trim().split(/\r?\n/)[0].slice(0, 160)); }
-  if ((await head()) === before) throw err('Nothing new came in. This folder follows a different copy of Unvibe than the official one.');
+  if ((await head()) === before) throw err('Nothing new came in. This folder is already at, or ahead of, that version.');
   return {};
 }
 

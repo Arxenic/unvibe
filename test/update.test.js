@@ -204,7 +204,31 @@ test('apply uses git for git checkouts', async () => {
   const d = mk(); w(path.join(d, '.git/HEAD'), OLD);
   const gh = fakeGitHub({ compare: { status: 'ahead', ahead_by: 1 }, commits: commits('Newer') });
   let used = null;
-  const { u } = updaterFor(d, gh, { doGit: async () => { used = 'git'; }, doFiles: async () => { used = 'files'; } });
+  const { u } = updaterFor(d, gh, { doGit: async (a) => { used = 'git'; assert.equal(a.sha, sha('b')); }, doFiles: async () => { used = 'files'; } });
   await u.check(); await u.apply();
   assert.equal(used, 'git');
+});
+
+test('a rate limit on the commit list also means "try tomorrow"', async () => {
+  const gh = fakeGitHub({ compare: { status: 'ahead', ahead_by: 1 }, commits: commits('Newer') });
+  const wrapped = async (url) => (/\/commits\?/.test(url) ? { status: 403, ok: false, json: async () => ({}) } : gh.fetchFn(url));
+  const { u, clock } = updaterFor(installerApp(), { fetchFn: wrapped });
+  await u.check();
+  await u.check({ force: true });                                 // "Check now": still quiet
+  clock.t += 3600_000; await u.check();                           // an hour later: still quiet
+  assert.equal(gh.calls.length, 1);                               // only the first compare call ever went out
+  clock.t += 25 * 3600_000; await u.check();
+  assert.equal(gh.calls.length, 2);                               // tomorrow it tries again
+});
+
+test('nothing new may start while an update is being installed', async () => {
+  const jobs = await import('../server/jobs.js');
+  assert.equal(jobs.beginUpdate(), true);
+  assert.throws(() => jobs.newJob('analysis', 'p', ['x']), /installing an update/);
+  assert.equal(jobs.beginUpdate(), false);                        // and a second update cannot start either
+  jobs.endUpdate();
+  const j = jobs.newJob('analysis', 'p', ['x']);
+  assert.equal(jobs.beginUpdate(), false);                        // a running job blocks the update
+  j.status = 'done';
+  assert.equal(jobs.beginUpdate(), true); jobs.endUpdate();
 });

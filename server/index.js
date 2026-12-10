@@ -12,7 +12,7 @@ import { scanAsync } from './scan.js';
 import * as usage from './usage.js';
 import * as A from './analyze.js';
 import * as freeai from './freeai.js';
-import { getJob, runningJobs } from './jobs.js';
+import { getJob, beginUpdate, endUpdate } from './jobs.js';
 import * as router from './router.js';
 import { detectParts, withStatus } from './parts.js';
 import * as runner from './runner.js';
@@ -113,8 +113,8 @@ route('POST', '/api/settings', async (req, q, body) => {
 route('GET', '/api/update', async () => updater.status());
 route('POST', '/api/update/check', async () => { await updater.check({ force: true }); return updater.status(); });
 route('POST', '/api/update/apply', async (req) => {
-  if (runningJobs()) throw httpErr(409, 'Unvibe is still working on something. Update when it has finished.');
-  await updater.apply();
+  if (!beginUpdate()) throw httpErr(409, 'Unvibe is still working on something (or already updating). Update when it has finished.');
+  try { await updater.apply(); } catch (e) { endUpdate(); throw e; }      // on success it stays locked until the restart
   restartSelf({ port: req.socket.localPort });
   console.log('\n  Updated. Unvibe keeps running in the background and opens again in a few seconds.\n  To stop it, use Settings → Stop Unvibe in the page.\n');
   setTimeout(() => process.exit(0), 400);                    // the page waits for the new copy to answer, then reloads itself

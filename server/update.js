@@ -85,6 +85,7 @@ export function createUpdater({
       let result = null;
       if (['ahead', 'diverged'].includes(cmp.status) && cmp.ahead_by > 0) {
         const r = await get(`${base}/repos/${repo}/commits?sha=main&per_page=${Math.min(30, Math.max(5, cmp.ahead_by))}`);
+        if (r.status === 403 || r.status === 429) return void save({ backoffUntil: t + DAY_MS });   // keep what we knew, wait a day
         if (!r.ok) return;
         result = summarize(cmp, await r.json());
       }
@@ -122,7 +123,7 @@ export function createUpdater({
     if (applying) throw Object.assign(new Error('An update is already being installed.'), { status: 409 });
     applying = true;
     try {
-      if (build.kind === 'git') await doGit({ appDir });
+      if (build.kind === 'git') await doGit({ appDir, sha: s.result.latest });
       else await doFiles({ appDir, sha: s.result.latest, repo, workDir: work, protect: [HOME], ...(tarballBase ? { tarballUrl: `${tarballBase}/${s.result.latest}` } : {}) });
       save({ result: null, installedSha: null, dismissedSha: null });   // forget: the restarted Unvibe will look again
       return { ok: true };

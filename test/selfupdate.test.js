@@ -54,6 +54,21 @@ test('a data folder inside the app folder is never touched', async () => {
   assert.equal(r(path.join(app, 'server/index.js')), 'new server');
 });
 
+test('refuses when the data folder is the app folder itself', async () => {
+  const app = oldApp();
+  await assert.rejects(go(app, release(), { protect: [app] }), /same folder as the app/);
+  assert.equal(r(path.join(app, 'server/index.js')), 'old server');
+});
+
+test('if putting the old version back also fails, the backup is kept and its location reported', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
+  const app = oldApp(), work = path.join(mk(), 'work');
+  w(path.join(app, 'ro/a.txt'), 'locked'); fs.chmodSync(path.join(app, 'ro/a.txt'), 0o444); fs.chmodSync(path.join(app, 'ro'), 0o555);   // a file that can be neither removed nor overwritten
+  try {
+    await assert.rejects(go(app, release(), { workDir: work }), /could not be put back[\s\S]*saved in/);
+    assert.equal(r(path.join(work, 'old/server/index.js')), 'old server');                  // the backup is still there
+  } finally { fs.chmodSync(path.join(app, 'ro'), 0o755); fs.chmodSync(path.join(app, 'ro/a.txt'), 0o644); }
+});
+
 test('a download that is not Unvibe changes nothing', async () => {
   const app = oldApp();
   await assert.rejects(go(app, release('something-else')), /not what Unvibe expected/);
@@ -88,12 +103,20 @@ test('git copies update with a fast-forward pull, and refuse when there is work 
   git(a, 'branch', '-q', '--set-upstream-to=origin/main');
   git(base, 'clone', '-q', origin, b); w(path.join(b, 'f.txt'), '2'); git(b, 'commit', '-qam', 'two'); git(b, 'push', '-q', 'origin', 'HEAD:main');
   w(path.join(a, 'f.txt'), 'mine');                                // uncommitted change of their own
-  await assert.rejects(updateGit({ appDir: a }), /changes of your own/);
+  const target = git(b, 'rev-parse', 'HEAD').trim();
+  await assert.rejects(updateGit({ appDir: a, sha: target }), /changes of your own/);
   assert.equal(r(path.join(a, 'f.txt')), 'mine');
   git(a, 'checkout', '-q', 'f.txt');
-  await updateGit({ appDir: a });
+  await assert.rejects(updateGit({ appDir: a, sha: 'c'.repeat(40) }), /different copy of Unvibe/);   // not the version we promised: refuse
+  assert.equal(r(path.join(a, 'f.txt')), '1');
+  await updateGit({ appDir: a, sha: target });
   assert.equal(r(path.join(a, 'f.txt')), '2');
-  await assert.rejects(updateGit({ appDir: a }), /Nothing new came in/);          // already up to date with what it follows
+  await assert.rejects(updateGit({ appDir: a, sha: target }), /Nothing new came in/);          // already there
+  // a branch that moved on after the update was announced is not installed
+  w(path.join(b, 'f.txt'), '3'); git(b, 'commit', '-qam', 'three'); git(b, 'push', '-q', 'origin', 'HEAD:main');
+  const a2 = path.join(mk(), 'a2'); git(base, 'clone', '-q', origin, a2); git(a2, 'reset', '-q', '--hard', 'HEAD~2');
+  await updateGit({ appDir: a2, sha: target });                                                 // asked for "two"; "three" exists but is not taken
+  assert.equal(r(path.join(a2, 'f.txt')), '2');
 });
 
 test('the restarted copy keeps the options, on the port we were actually using, without opening a new tab', () => {

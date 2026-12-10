@@ -106,6 +106,9 @@ async function route() {
   }
 }
 window.addEventListener('hashchange', route);
+// The first background check finishes a few seconds after start-up: pick its answer up (this reads what the server already knows; it never asks GitHub).
+setTimeout(() => refreshUpdate(), 8000);
+setInterval(() => { if (!S.installing && !document.hidden) refreshUpdate(); }, 5 * 60_000);
 
 // ---------------- updates ----------------
 async function refreshUpdate() {
@@ -125,7 +128,7 @@ function renderUpdate() {
     <div class="inline"><button type="button" class="btn pri" id="updNow">Update now</button>${u.url ? `<a class="btn" href="${esc(u.url)}" target="_blank" rel="noopener noreferrer">See every change</a>` : ''}<button type="button" class="link" id="updLater">Not now</button></div>
     <p class="updmsg" id="updMsg" role="status" aria-live="polite"></p>
     <details class="updhand"><summary>Update by hand instead</summary><p class="updhow">${esc(u.how.text)}</p>${u.how.command ? `<pre class="updcmd mono">${esc(u.how.command)}</pre>` : ''}</details>`;
-  $('#updNow').onclick = (e) => installUpdate(e.target, (t, bad) => { const m = $('#updMsg'); m.textContent = t; m.classList.toggle('bad', !!bad); if (bad) $('.updhand').open = true; });
+  $('#updNow').onclick = (e) => installUpdate(e.target, (t, bad) => { const m = $('#updMsg'); if (!m) return; m.textContent = t; m.classList.toggle('bad', !!bad); if (bad) { const d = $('.updhand'); if (d) d.open = true; } });
   $('#updLater').onclick = async () => {
     try { pan.hidePopover(); } catch {}
     try { S.update = await api('POST', '/api/update/dismiss', { sha: u.latest }); } catch {}
@@ -134,6 +137,7 @@ function renderUpdate() {
 }
 async function installUpdate(btn, say) {
   const label = btn.textContent;
+  S.installing = true;
   btn.disabled = true; btn.textContent = 'Updating…'; say('Downloading the update…');
   try {
     const r = await api('POST', '/api/update/apply');
@@ -146,7 +150,7 @@ async function installUpdate(btn, say) {
       if (Date.now() > until) throw new Error('Unvibe did not come back by itself. Open it again from its icon or with npm start.');
     }
     location.reload();
-  } catch (e) { btn.disabled = false; btn.textContent = label; say(e.message || 'The update did not work.', true); }
+  } catch (e) { S.installing = false; btn.disabled = false; btn.textContent = label; say(e.message || 'The update did not work.', true); }
 }
 function updateSection(set) {
   const u = S.update || {};
@@ -165,12 +169,13 @@ function updateSection(set) {
     </section>`;
 }
 function bindUpdateSection() {
-  $('#updCheck').onchange = async (e) => { S.state.settings = await api('POST', '/api/settings', { updateCheck: e.target.checked }); await refreshUpdate(); renderSettings(); };
-  const ap = $('#updApply'); if (ap) ap.onclick = (e) => installUpdate(e.target, (t) => { $('#updSay').textContent = t; });
+  const stillHere = () => location.hash.startsWith('#/settings');          // don't repaint Settings over a page the learner has moved to
+  $('#updCheck').onchange = async (e) => { S.state.settings = await api('POST', '/api/settings', { updateCheck: e.target.checked }); await refreshUpdate(); if (stillHere()) renderSettings(); };
+  const ap = $('#updApply'); if (ap) ap.onclick = (e) => installUpdate(e.target, (t) => { const m = $('#updSay'); if (m) m.textContent = t; });
   $('#updCheckNow').onclick = async (e) => {
     const b = e.target, before = S.update?.checkedAt; b.disabled = true; b.textContent = 'Checking…';
     try { S.update = await api('POST', '/api/update/check'); } catch {}
-    renderUpdate(); renderSettings();
+    renderUpdate(); if (stillHere()) renderSettings();
     if (S.update?.checkedAt === before && !S.update?.available) toast('Couldn’t check right now (offline, or too many tries). Try again later.');
   };
 }
