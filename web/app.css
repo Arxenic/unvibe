@@ -686,3 +686,13 @@ svg.wires path.now{stroke:var(--acc);stroke-width:2;stroke-dasharray:5 4;animati
 .hero{grid-template-columns:minmax(0,1fr) 260px;gap:40px}
 .typed{font-size:35px}
 .ring span{display:flex;align-items:baseline;justify-content:center}
+
+/* update notice */
+.updchip{margin-left:10px;font:inherit;font-size:12px;color:#1a1307;background:var(--acc);border:0;border-radius:999px;padding:4px 11px;cursor:pointer;font-weight:600}
+.updchip:hover{filter:brightness(1.08)}
+.updpanel{position:fixed;inset:auto;top:50px;right:14px;margin:0;width:min(380px,calc(100vw - 28px));max-height:calc(100vh - 70px);overflow:auto;border:1px solid var(--line2);border-radius:8px;background:var(--panel);color:var(--ink);padding:14px 16px;box-shadow:0 12px 40px rgba(0,0,0,.45)}
+.updpanel h2{margin:0 0 4px;font-size:15px}
+.updlist{margin:10px 0;padding-left:18px;font-size:13px;color:var(--mute);display:grid;gap:5px}
+.updlist .more{list-style:none;margin-left:-18px;color:var(--dim)}
+.updhow{font-size:13px;color:var(--mute);margin:10px 0 6px}
+.updcmd{margin:0 0 10px;padding:7px 10px;border:1px solid var(--line2);border-radius:6px;background:var(--bg);font-size:12.5px}

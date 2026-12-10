@@ -53,6 +53,7 @@ function renderTop(tab) {
     a.href = a.dataset.tab === 'work' ? `#/p/${p?.meta.id}/l/${S.lastLesson?.[p?.meta.id] || lid || 'L1'}` : a.dataset.tab === 'live' ? `#/p/${p?.meta.id}/live/${S.liveSub?.[p?.meta.id] || 'app'}` : `#/p/${p?.meta.id}/${a.dataset.tab}`;
   });
   const st = S.state; if (!st) return;
+  renderUpdate();
   const prov = st.settings.provider, ps = st.providers[prov];
   const u = ps?.usage;
   const team = st.team?.routes;
@@ -86,6 +87,7 @@ async function route() {
   try {
     if (!S.state) S.state = await api('GET', '/api/state');
     if (!S.catalog) S.catalog = await api('GET', '/api/free/catalog');
+    if (!S.updateAt || Date.now() - S.updateAt > 600_000) await refreshUpdate();
     if (h === '/settings') { S.project = null; renderTop(); return renderSettings(); }
     const c = h.match(/^\/connect(?:\/([\w-]+))?$/);
     if (c) { S.project = null; renderTop(); return renderConnect(c[1]); }
@@ -104,6 +106,54 @@ async function route() {
   }
 }
 window.addEventListener('hashchange', route);
+
+// ---------------- updates ----------------
+async function refreshUpdate() {
+  try { S.update = await api('GET', '/api/update'); S.updateAt = Date.now(); } catch { S.update = null; }
+  renderUpdate();
+}
+function renderUpdate() {
+  const u = S.update, chip = $('#updChip'), pan = $('#updPanel');
+  if (!chip || !pan) return;
+  if (!u?.available) { chip.hidden = true; try { pan.hidePopover(); } catch {} return; }
+  chip.hidden = false;
+  if (!('popover' in HTMLElement.prototype)) { chip.removeAttribute('popovertarget'); chip.onclick = () => { location.hash = '#/settings'; }; return; }
+  pan.innerHTML = `<h2>Update available</h2>
+    <p class="sub">${u.behind === 1 ? 'There is 1 new change' : `There are ${u.behind} new changes`} since the version on this computer.</p>
+    ${u.titles.length ? `<ul class="updlist">${u.titles.map((t) => `<li>${esc(t)}</li>`).join('')}${u.more ? `<li class="more">and ${u.more} more</li>` : ''}</ul>` : ''}
+    <p class="updhow">${esc(u.how.text)}</p>
+    ${u.how.command ? `<pre class="updcmd mono">${esc(u.how.command)}</pre>` : ''}
+    <div class="inline">${u.url ? `<a class="btn" href="${esc(u.url)}" target="_blank" rel="noopener noreferrer">See every change</a>` : ''}<button type="button" class="link" id="updLater">Not now</button></div>`;
+  $('#updLater').onclick = async () => {
+    try { pan.hidePopover(); } catch {}
+    try { S.update = await api('POST', '/api/update/dismiss', { sha: u.latest }); } catch {}
+    renderUpdate(); $('#topSet')?.focus();
+  };
+}
+function updateSection(set) {
+  const u = S.update || {};
+  let line;
+  if (set.updateCheck === false) line = 'Update check is off.';
+  else if (u.known === false) line = 'Unvibe can’t tell which version this copy is (it wasn’t put here by the installer or by Git), so it can’t check.';
+  else if (u.pending) line = `<b>Update available:</b> ${u.behind === 1 ? '1 new change' : `${u.behind} new changes`}. ${esc(u.how.text)}${u.how.command ? ` <span class="mono">${esc(u.how.command)}</span>` : ''}`;
+  else if (u.checkedAt) line = `You have the newest version. Checked ${esc(new Date(u.checkedAt).toLocaleString())}.`;
+  else line = 'Not checked yet.';
+  return `<section class="sset" aria-labelledby="s4"><h2 id="s4">Updates</h2>
+      <div class="field"><label class="tm"><input type="checkbox" id="updCheck" ${set.updateCheck === false ? '' : 'checked'}><span>Tell me when a newer Unvibe is available</span></label>
+        <div class="sub" style="margin-top:6px">Once a day Unvibe asks github.com whether newer changes exist. It sends nothing about you, your projects or your code, and it never downloads or changes anything by itself.</div></div>
+      <div class="field"><div id="updLine">${line}</div>
+        <div class="inline" style="margin-top:8px"><button class="btn" id="updNow" ${set.updateCheck === false || u.known === false ? 'disabled' : ''}>Check now</button></div></div>
+    </section>`;
+}
+function bindUpdateSection() {
+  $('#updCheck').onchange = async (e) => { S.state.settings = await api('POST', '/api/settings', { updateCheck: e.target.checked }); await refreshUpdate(); renderSettings(); };
+  $('#updNow').onclick = async (e) => {
+    const b = e.target, before = S.update?.checkedAt; b.disabled = true; b.textContent = 'Checking…';
+    try { S.update = await api('POST', '/api/update/check'); } catch {}
+    renderUpdate(); renderSettings();
+    if (S.update?.checkedAt === before && !S.update?.available) toast('Couldn’t check right now (offline, or too many tries). Try again later.');
+  };
+}
 
 async function refreshState(force) {
   S.state = await api('GET', '/api/state' + (force ? '?refresh=1' : ''));
@@ -544,9 +594,11 @@ function renderSettings() {
       <div class="field"><label class="flabel" for="cap">Safety stop for subscriptions</label>
         <div class="inline"><span class="muted">Don’t start AI work that would push my weekly limit past</span><input class="numin" id="cap" type="number" min="5" max="100" value="${set.weeklyCap}"><span class="muted">%</span></div></div>
     </section>
+    ${updateSection(set)}
     <footer class="sfoot sub">Unvibe runs on this computer while you use it. <button class="link" id="quit">Stop Unvibe</button></footer>
   </div></div>`;
   bindTeam();
+  bindUpdateSection();
   $('#refreshAI').onclick = async () => { await refreshState(true); renderSettings(); };
   $$('[data-login]').forEach((b) => b.onclick = async (e) => {
     e.preventDefault();

@@ -19,6 +19,7 @@ import * as runner from './runner.js';
 import * as dbview from './dbview.js';
 import * as github from './github.js';
 import * as local from './local.js';
+import { updater, startBackground } from './update.js';
 
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
 const TOKEN = crypto.randomBytes(18).toString('hex');
@@ -102,12 +103,15 @@ route('GET', '/api/state', async (req, q) => {
   return { settings, providers, team: router.describe(providers, settings), projects: listProjects(), home: HOME };
 });
 route('POST', '/api/settings', async (req, q, body) => {
-  const allowed = ['provider', 'claudePath', 'codexPath', 'claudeModels', 'codexModel', 'weeklyCap', 'level', 'aiMode', 'teamOff', 'pin', 'localOnly', 'budgetMode'];
+  const allowed = ['provider', 'claudePath', 'codexPath', 'claudeModels', 'codexModel', 'weeklyCap', 'level', 'aiMode', 'teamOff', 'pin', 'localOnly', 'budgetMode', 'updateCheck'];
   const patch = Object.fromEntries(Object.entries(body || {}).filter(([k]) => allowed.includes(k)));
   if (patch.provider && !['claude', 'codex'].includes(patch.provider) && !freeai.isFree(patch.provider)) throw httpErr(400, 'Unknown provider');
   statusCache.t = 0;
   return saveSettings(patch);
 });
+route('GET', '/api/update', async () => updater.status());
+route('POST', '/api/update/check', async () => { await updater.check({ force: true }); return updater.status(); });
+route('POST', '/api/update/dismiss', async (req, q, body) => updater.dismiss(String(body?.sha || '')));
 route('POST', '/api/providers/:p/login', async (req, q, body, { p }) => {
   if (!['claude', 'codex'].includes(p)) throw httpErr(400, 'Unknown provider');
   statusCache.t = 0;
@@ -347,6 +351,6 @@ export function start({ port = 4317, host = '127.0.0.1' } = {}) {
     });
     let tries = 0;
     server.on('error', (e) => { if (e.code === 'EADDRINUSE' && tries++ < 20) server.listen(++port, host); else reject(e); });
-    server.listen(port, host, () => resolve({ server, url: `http://127.0.0.1:${server.address().port}/` }));
+    server.listen(port, host, () => { startBackground(); resolve({ server, url: `http://127.0.0.1:${server.address().port}/` }); });
   });
 }

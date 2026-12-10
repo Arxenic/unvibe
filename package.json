@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node bin/unvibe.js",
     "dev": "node bin/unvibe.js --home ./.data",
-    "test": "node --test test/lessonview.test.js test/githubfmt.test.js test/github.test.js test/localfmt.test.js test/local.test.js"
+    "test": "node --test test/lessonview.test.js test/githubfmt.test.js test/github.test.js test/localfmt.test.js test/local.test.js test/updatefmt.test.js test/update.test.js"
   },
   "keywords": ["learn", "coding", "education", "vibe-coding", "claude", "chatgpt", "codex"],
   "license": "MIT",
