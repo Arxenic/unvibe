@@ -121,14 +121,32 @@ function renderUpdate() {
   pan.innerHTML = `<h2>Update available</h2>
     <p class="sub">${u.behind === 1 ? 'There is 1 new change' : `There are ${u.behind} new changes`} since the version on this computer.</p>
     ${u.titles.length ? `<ul class="updlist">${u.titles.map((t) => `<li>${esc(t)}</li>`).join('')}${u.more ? `<li class="more">and ${u.more} more</li>` : ''}</ul>` : ''}
-    <p class="updhow">${esc(u.how.text)}</p>
-    ${u.how.command ? `<pre class="updcmd mono">${esc(u.how.command)}</pre>` : ''}
-    <div class="inline">${u.url ? `<a class="btn" href="${esc(u.url)}" target="_blank" rel="noopener noreferrer">See every change</a>` : ''}<button type="button" class="link" id="updLater">Not now</button></div>`;
+    <p class="updhow">Unvibe downloads it, restarts itself and comes back to this page, in about 20 seconds. Your projects and settings are kept. A running preview of your app will stop.</p>
+    <div class="inline"><button type="button" class="btn pri" id="updNow">Update now</button>${u.url ? `<a class="btn" href="${esc(u.url)}" target="_blank" rel="noopener noreferrer">See every change</a>` : ''}<button type="button" class="link" id="updLater">Not now</button></div>
+    <p class="updmsg" id="updMsg" role="status" aria-live="polite"></p>
+    <details class="updhand"><summary>Update by hand instead</summary><p class="updhow">${esc(u.how.text)}</p>${u.how.command ? `<pre class="updcmd mono">${esc(u.how.command)}</pre>` : ''}</details>`;
+  $('#updNow').onclick = (e) => installUpdate(e.target, (t, bad) => { const m = $('#updMsg'); m.textContent = t; m.classList.toggle('bad', !!bad); if (bad) $('.updhand').open = true; });
   $('#updLater').onclick = async () => {
     try { pan.hidePopover(); } catch {}
     try { S.update = await api('POST', '/api/update/dismiss', { sha: u.latest }); } catch {}
     renderUpdate(); $('#topSet')?.focus();
   };
+}
+async function installUpdate(btn, say) {
+  const label = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Updating…'; say('Downloading the update…');
+  try {
+    const r = await api('POST', '/api/update/apply');
+    say('Restarting Unvibe… this page reloads by itself.');
+    const until = Date.now() + 60_000;
+    for (;;) {
+      await new Promise((ok) => setTimeout(ok, 700));
+      const p = await fetch('/api/ping', { cache: 'no-store' }).then((x) => x.json()).catch(() => null);
+      if (p?.app === 'unvibe' && p.boot !== r.boot) break;
+      if (Date.now() > until) throw new Error('Unvibe did not come back by itself. Open it again from its icon or with npm start.');
+    }
+    location.reload();
+  } catch (e) { btn.disabled = false; btn.textContent = label; say(e.message || 'The update did not work.', true); }
 }
 function updateSection(set) {
   const u = S.update || {};
@@ -136,19 +154,20 @@ function updateSection(set) {
   if (set.updateCheck === false) line = 'Update check is off.';
   else if (u.known === false) line = 'Unvibe can’t tell which version this copy is (it wasn’t put here by the installer or by Git), so it can’t check.';
   else if (u.comparable === false) line = 'This copy has changes the official Unvibe doesn’t have (or was built from a version GitHub doesn’t know), so it can’t be compared.';
-  else if (u.pending) line = `<b>Update available:</b> ${u.behind === 1 ? '1 new change' : `${u.behind} new changes`}. ${esc(u.how.text)}${u.how.command ? ` <span class="mono">${esc(u.how.command)}</span>` : ''}`;
+  else if (u.pending) line = `<b>Update available:</b> ${u.behind === 1 ? '1 new change' : `${u.behind} new changes`}. Unvibe updates itself and restarts in about 20 seconds.`;
   else if (u.checkedAt) line = `You have the newest version. Checked ${esc(new Date(u.checkedAt).toLocaleString())}.`;
   else line = 'Not checked yet.';
   return `<section class="sset" aria-labelledby="s4"><h2 id="s4">Updates</h2>
       <div class="field"><label class="tm"><input type="checkbox" id="updCheck" ${set.updateCheck === false ? '' : 'checked'}><span>Tell me when a newer Unvibe is available</span></label>
         <div class="sub" style="margin-top:6px">Once a day Unvibe asks github.com whether newer changes exist. It sends nothing about you, your projects or your code, and it never downloads or changes anything by itself.</div></div>
       <div class="field"><div id="updLine">${line}</div>
-        <div class="inline" style="margin-top:8px"><button class="btn" id="updNow" ${set.updateCheck === false || u.known === false ? 'disabled' : ''}>Check now</button></div></div>
+        <div class="inline" style="margin-top:8px">${u.pending && set.updateCheck !== false ? '<button class="btn pri" id="updApply">Update now</button>' : ''}<button class="btn" id="updCheckNow" ${set.updateCheck === false || u.known === false ? 'disabled' : ''}>Check now</button><span class="sub" id="updSay" role="status" aria-live="polite"></span></div></div>
     </section>`;
 }
 function bindUpdateSection() {
   $('#updCheck').onchange = async (e) => { S.state.settings = await api('POST', '/api/settings', { updateCheck: e.target.checked }); await refreshUpdate(); renderSettings(); };
-  $('#updNow').onclick = async (e) => {
+  const ap = $('#updApply'); if (ap) ap.onclick = (e) => installUpdate(e.target, (t) => { $('#updSay').textContent = t; });
+  $('#updCheckNow').onclick = async (e) => {
     const b = e.target, before = S.update?.checkedAt; b.disabled = true; b.textContent = 'Checking…';
     try { S.update = await api('POST', '/api/update/check'); } catch {}
     renderUpdate(); renderSettings();

@@ -1,0 +1,104 @@
+// Updates this copy of Unvibe in place, then restarts it, so the learner never has to stop anything or use a terminal.
+//
+//   installer / zip copy:  download the exact commit GitHub told us about, check it really is Unvibe, copy its files over
+//                          this copy (with a backup, restored if anything goes wrong), then restart.
+//   git checkout:          `git pull --ff-only`, only when there is nothing of the person's own to lose.
+//
+// Projects, settings and keys live in the data folder, never in the app folder, so they are not touched.
+import { execFile, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { isSha } from './updatefmt.js';
+
+const MAX_BYTES = 80 * 1024 * 1024;
+const KEEP = new Set(['.git', 'node_modules', '.unvibe-build.json']);   // never copied over, never deleted
+const err = (message) => Object.assign(new Error(message), { status: 409 });
+
+const run = (cmd, args, opts = {}) => new Promise((resolve, reject) => {
+  execFile(cmd, args, { timeout: 60_000, windowsHide: true, maxBuffer: 4_000_000, ...opts }, (e, stdout, stderr) => (e ? reject(Object.assign(e, { stderr })) : resolve(stdout)));
+});
+
+function walk(dir, rel = '') {
+  const out = [];
+  let list = [];
+  try { list = fs.readdirSync(path.join(dir, rel), { withFileTypes: true }); } catch { return out; }
+  for (const e of list) {
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    if (!rel && KEEP.has(e.name)) continue;
+    if (e.isDirectory()) out.push(...walk(dir, r));
+    else if (e.isFile()) out.push(r);
+  }
+  return out;
+}
+const copyFile = (from, to) => { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to); };
+const tarBin = () => {
+  if (process.platform === 'win32') { const t = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'); if (fs.existsSync(t)) return t; }
+  return 'tar';
+};
+
+// The unpacked download must be a real Unvibe before a single file is replaced.
+function findRoot(dir) {
+  const kids = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory());
+  const root = kids.length === 1 ? path.join(dir, kids[0].name) : null;
+  if (!root) throw err('The download was not what Unvibe expected, so nothing was changed.');
+  let ok = false;
+  try { ok = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).name === 'unvibe'; } catch {}
+  for (const f of ['bin/unvibe.js', 'server/index.js', 'web/index.html']) ok = ok && fs.existsSync(path.join(root, f));
+  if (!ok) throw err('The download was not what Unvibe expected, so nothing was changed.');
+  return root;
+}
+
+export async function updateFiles({ appDir, sha, repo, workDir, fetchFn = (...a) => fetch(...a), tarballUrl = `https://codeload.github.com/${repo}/tar.gz/${sha}`, extract = (file, dest) => run(tarBin(), ['-xzf', file, '-C', dest]) }) {
+  if (!isSha(sha)) throw err('No update to install.');
+  fs.rmSync(workDir, { recursive: true, force: true });
+  const unpack = path.join(workDir, 'new'), backup = path.join(workDir, 'old'), tgz = path.join(workDir, 'update.tar.gz');
+  fs.mkdirSync(unpack, { recursive: true });
+  let touched = false;
+  const oldFiles = walk(appDir);
+  try {
+    const r = await fetchFn(tarballUrl, { headers: { 'User-Agent': 'unvibe' }, signal: AbortSignal.timeout(60_000) });
+    if (!r.ok) throw err('Could not download the update right now. Try again in a moment.');
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (!buf.length || buf.length > MAX_BYTES) throw err('The download was not what Unvibe expected, so nothing was changed.');
+    fs.writeFileSync(tgz, buf);
+    try { await extract(tgz, unpack); } catch { throw err('Could not unpack the update, so nothing was changed.'); }
+    const root = findRoot(unpack);
+    const newFiles = walk(root);
+    for (const f of oldFiles) copyFile(path.join(appDir, f), path.join(backup, f));       // keep the old version until we know it worked
+    touched = true;
+    for (const f of newFiles) copyFile(path.join(root, f), path.join(appDir, f));
+    const keep = new Set(newFiles);
+    for (const f of oldFiles) if (!keep.has(f)) fs.rmSync(path.join(appDir, f), { force: true });   // files the new version no longer has
+    fs.writeFileSync(path.join(appDir, '.unvibe-build.json'), JSON.stringify({ sha, channel: 'installer' }));
+    return { files: newFiles.length };
+  } catch (e) {
+    if (touched) {                                                                         // put the old version back
+      try {
+        for (const f of walk(appDir)) if (!oldFiles.includes(f)) fs.rmSync(path.join(appDir, f), { force: true });
+        for (const f of oldFiles) copyFile(path.join(backup, f), path.join(appDir, f));
+      } catch {}
+      throw err('The update could not be finished, so Unvibe was put back as it was. Please try again.');
+    }
+    throw e;
+  } finally { fs.rmSync(workDir, { recursive: true, force: true }); }
+}
+
+export async function updateGit({ appDir }) {
+  const git = (args) => run('git', ['-C', appDir, ...args]);
+  try { await git(['--version']); } catch { throw err('Git is not available here.'); }
+  const dirty = (await git(['status', '--porcelain', '--untracked-files=no'])).trim();
+  if (dirty) throw err('This folder has changes of your own that an update could overwrite. Commit or stash them first.');
+  try { await git(['pull', '--ff-only']); }
+  catch (e) { throw err('Git could not update this folder by itself: ' + String(e.stderr || e.message).trim().split(/\r?\n/)[0].slice(0, 160)); }
+  return {};
+}
+
+// Start a fresh Unvibe a moment after this one stops (so the port is free), on the same port, with the same options.
+export function restartArgs(argv, port) {
+  const args = argv.slice(1).filter((a, i, all) => a !== '--port' && all[i - 1] !== '--port' && a !== '--no-open');
+  return [...args, '--port', String(port), '--no-open'];
+}
+export function restartSelf({ port, argv = process.argv, execPath = process.execPath } = {}) {
+  const code = "const a=JSON.parse(process.argv[1]);setTimeout(()=>{require('node:child_process').spawn(process.execPath,a,{detached:true,stdio:'ignore',windowsHide:true}).unref()},1500)";
+  spawn(execPath, ['-e', code, JSON.stringify(restartArgs(argv, port))], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+}

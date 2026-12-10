@@ -696,3 +696,7 @@ svg.wires path.now{stroke:var(--acc);stroke-width:2;stroke-dasharray:5 4;animati
 .updlist .more{list-style:none;margin-left:-18px;color:var(--dim)}
 .updhow{font-size:13px;color:var(--mute);margin:10px 0 6px}
 .updcmd{margin:0 0 10px;padding:7px 10px;border:1px solid var(--line2);border-radius:6px;background:var(--bg);font-size:12.5px}
+.updmsg{min-height:1.2em;margin:8px 0 0;font-size:12.5px;color:var(--mute)}
+.updmsg.bad{color:#e08a7a}
+.updhand{margin-top:10px;font-size:12.5px;color:var(--mute)}
+.updhand summary{cursor:pointer;color:var(--dim)}

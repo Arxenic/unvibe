@@ -12,17 +12,18 @@ import { scanAsync } from './scan.js';
 import * as usage from './usage.js';
 import * as A from './analyze.js';
 import * as freeai from './freeai.js';
-import { getJob } from './jobs.js';
+import { getJob, runningJobs } from './jobs.js';
 import * as router from './router.js';
 import { detectParts, withStatus } from './parts.js';
 import * as runner from './runner.js';
 import * as dbview from './dbview.js';
 import * as github from './github.js';
 import * as local from './local.js';
-import { updater, startBackground } from './update.js';
+import { updater, startBackground, restartSelf } from './update.js';
 
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
 const TOKEN = crypto.randomBytes(18).toString('hex');
+const BOOT = crypto.randomBytes(6).toString('hex');   // changes on every start, so the page can tell a restart happened
 const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(WEB, '..', 'package.json'), 'utf8')).version; } catch { return '0'; } })();
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
 
@@ -111,6 +112,13 @@ route('POST', '/api/settings', async (req, q, body) => {
 });
 route('GET', '/api/update', async () => updater.status());
 route('POST', '/api/update/check', async () => { await updater.check({ force: true }); return updater.status(); });
+route('POST', '/api/update/apply', async (req) => {
+  if (runningJobs()) throw httpErr(409, 'Unvibe is still working on something. Update when it has finished.');
+  await updater.apply();
+  restartSelf({ port: req.socket.localPort });
+  setTimeout(() => process.exit(0), 400);                    // the page waits for the new copy to answer, then reloads itself
+  return { ok: true, boot: BOOT };
+});
 route('POST', '/api/update/dismiss', async (req, q, body) => updater.dismiss(String(body?.sha || '')));
 route('POST', '/api/providers/:p/login', async (req, q, body, { p }) => {
   if (!['claude', 'codex'].includes(p)) throw httpErr(400, 'Unknown provider');
@@ -323,7 +331,7 @@ export function start({ port = 4317, host = '127.0.0.1' } = {}) {
       const okHost = new RegExp(`^(127\\.0\\.0\\.1|localhost):${server.address().port}$`).test(req.headers.host || '');
       if (!okHost) return send(res, 403, { error: 'Bad host' });
       try {
-        if (url.pathname === '/api/ping') return send(res, 200, { app: 'unvibe', version: VERSION });
+        if (url.pathname === '/api/ping') return send(res, 200, { app: 'unvibe', version: VERSION, boot: BOOT });
         if (url.pathname.startsWith('/api/')) {
           if (req.headers['x-unvibe-token'] !== TOKEN) return send(res, 403, { error: 'Missing token' });
           for (const r of routes) {

@@ -2,6 +2,7 @@
 import crypto from 'node:crypto';
 
 const jobs = new Map();
+export const runningJobs = () => [...jobs.values()].filter((j) => j.status === 'running').length;
 export function getJob(id) { return jobs.get(id) || null; }
 export function newJob(kind, projectId, steps) {
   const id = crypto.randomBytes(6).toString('hex');

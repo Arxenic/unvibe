@@ -181,4 +181,30 @@ test('startBackground prints one line for a known update, once', async () => {
   startBackground(u, (l) => lines.push(l));
   assert.equal(lines.length, 1);
   assert.match(lines[0], /3 new changes/);
+  assert.match(lines[0], /Update now/);
+});
+
+test('apply installs the known update once, and only when there is one', async () => {
+  const gh = fakeGitHub({ compare: { status: 'ahead', ahead_by: 1 }, commits: commits('Newer') });
+  const calls = [];
+  let release; const gate = new Promise((ok) => { release = ok; });
+  const { u } = updaterFor(installerApp(), gh, { doFiles: async (a) => { calls.push(a); await gate; }, work: path.join(mk(), 'work') });
+  await assert.rejects(u.apply(), /No update/);                // nothing known yet
+  await u.check();
+  const first = u.apply();
+  await assert.rejects(u.apply(), /already being installed/);  // a second click while the first runs
+  release(); await first;
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].sha, sha('b'));
+  assert.equal(u.status().available, false);                   // the badge is gone until the restarted copy looks again
+  await assert.rejects(u.apply(), /No update/);
+});
+
+test('apply uses git for git checkouts', async () => {
+  const d = mk(); w(path.join(d, '.git/HEAD'), OLD);
+  const gh = fakeGitHub({ compare: { status: 'ahead', ahead_by: 1 }, commits: commits('Newer') });
+  let used = null;
+  const { u } = updaterFor(d, gh, { doGit: async () => { used = 'git'; }, doFiles: async () => { used = 'files'; } });
+  await u.check(); await u.apply();
+  assert.equal(used, 'git');
 });

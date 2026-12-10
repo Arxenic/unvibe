@@ -1,0 +1,90 @@
+// Updates made-up app folders from a made-up download, and real throwaway git repos. Never touches the real app or data.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const base = fs.mkdtempSync(path.join(os.tmpdir(), 'unvibe-selfupdate-test-'));
+process.env.UNVIBE_HOME = path.join(base, 'home');
+const { updateFiles, updateGit, restartArgs } = await import('../server/selfupdate.js');
+
+let n = 0;
+const mk = () => { const d = path.join(base, 'c' + n++); fs.mkdirSync(d, { recursive: true }); return d; };
+const w = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); };
+const r = (f) => fs.readFileSync(f, 'utf8');
+const SHA = 'b'.repeat(40);
+
+function release(name = 'unvibe', files = {}) {                    // a .tar.gz like GitHub's: one folder holding the project
+  const d = mk(), top = path.join(d, `unvibe-${SHA}`);
+  const all = { 'package.json': JSON.stringify({ name }), 'bin/unvibe.js': 'new bin', 'server/index.js': 'new server', 'web/index.html': 'new html', 'web/added.js': 'added', ...files };
+  for (const [f, t] of Object.entries(all)) w(path.join(top, f), t);
+  const out = path.join(d, 'r.tar.gz');
+  execFileSync('tar', ['-czf', out, '-C', d, `unvibe-${SHA}`]);
+  return fs.readFileSync(out);
+}
+function oldApp() {
+  const d = mk();
+  w(path.join(d, 'package.json'), '{"name":"unvibe"}'); w(path.join(d, 'bin/unvibe.js'), 'old bin'); w(path.join(d, 'server/index.js'), 'old server');
+  w(path.join(d, 'web/index.html'), 'old html'); w(path.join(d, 'web/removed-later.js'), 'stale'); w(path.join(d, '.unvibe-build.json'), '{"sha":"' + 'a'.repeat(40) + '"}');
+  return d;
+}
+const serve = (bytes, status = 200) => async () => ({ ok: status === 200, status, arrayBuffer: async () => bytes });
+const go = (app, bytes, extra = {}) => updateFiles({ appDir: app, sha: SHA, repo: 'o/r', workDir: path.join(mk(), 'work'), fetchFn: serve(bytes), ...extra });
+
+test('files update: new files in, old files updated, stale files gone, build stamp moved on, scratch folder cleaned', async () => {
+  const app = oldApp(), work = path.join(mk(), 'work');
+  await go(app, release(), { workDir: work });
+  assert.equal(r(path.join(app, 'server/index.js')), 'new server');
+  assert.equal(r(path.join(app, 'web/added.js')), 'added');
+  assert.equal(fs.existsSync(path.join(app, 'web/removed-later.js')), false);
+  assert.equal(JSON.parse(r(path.join(app, '.unvibe-build.json'))).sha, SHA);
+  assert.equal(fs.existsSync(work), false);
+});
+
+test('a download that is not Unvibe changes nothing', async () => {
+  const app = oldApp();
+  await assert.rejects(go(app, release('something-else')), /not what Unvibe expected/);
+  assert.equal(r(path.join(app, 'server/index.js')), 'old server');
+  assert.equal(fs.existsSync(path.join(app, 'web/added.js')), false);
+});
+
+test('a failed download, a failed unpack, a bad commit ID: friendly error, nothing changed', async () => {
+  const app = oldApp();
+  await assert.rejects(go(app, Buffer.alloc(0), { fetchFn: serve(null, 404) }), /Could not download/);
+  await assert.rejects(go(app, Buffer.from('not a tarball')), /Could not unpack/);
+  await assert.rejects(updateFiles({ appDir: app, sha: 'main', repo: 'o/r', workDir: mk() }), /No update/);
+  assert.equal(r(path.join(app, 'server/index.js')), 'old server');
+});
+
+test('if copying fails half way, the old version is put back', async () => {
+  const app = oldApp();
+  fs.mkdirSync(path.join(app, 'web/added.js'));                   // makes copying "web/added.js" fail after other files were already replaced
+  await assert.rejects(go(app, release()), /put back/);
+  assert.equal(r(path.join(app, 'server/index.js')), 'old server');
+  assert.equal(r(path.join(app, 'bin/unvibe.js')), 'old bin');
+  assert.equal(r(path.join(app, 'web/removed-later.js')), 'stale');
+  assert.equal(JSON.parse(r(path.join(app, '.unvibe-build.json'))).sha, 'a'.repeat(40));   // still claims the old version
+});
+
+test('git copies update with a fast-forward pull, and refuse when there is work of their own', async () => {
+  const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+  const git = (cwd, ...a) => execFileSync('git', a, { cwd, env, stdio: 'pipe' }).toString();
+  const origin = mk(); git(origin, 'init', '-q', '--bare', '-b', 'main');
+  const a = path.join(mk(), 'a'), b = path.join(mk(), 'b');
+  git(base, 'clone', '-q', origin, a); w(path.join(a, 'f.txt'), '1'); git(a, 'add', '.'); git(a, 'commit', '-qm', 'one'); git(a, 'push', '-q', 'origin', 'HEAD:main');
+  git(a, 'branch', '-q', '--set-upstream-to=origin/main');
+  git(base, 'clone', '-q', origin, b); w(path.join(b, 'f.txt'), '2'); git(b, 'commit', '-qam', 'two'); git(b, 'push', '-q', 'origin', 'HEAD:main');
+  w(path.join(a, 'f.txt'), 'mine');                                // uncommitted change of their own
+  await assert.rejects(updateGit({ appDir: a }), /changes of your own/);
+  assert.equal(r(path.join(a, 'f.txt')), 'mine');
+  git(a, 'checkout', '-q', 'f.txt');
+  await updateGit({ appDir: a });
+  assert.equal(r(path.join(a, 'f.txt')), '2');
+});
+
+test('the restarted copy keeps the options, on the port we were actually using, without opening a new tab', () => {
+  assert.deepEqual(restartArgs(['node', '/x/bin/unvibe.js', '--home', '/d', '--port', '4317', '--log'], 4318), ['/x/bin/unvibe.js', '--home', '/d', '--log', '--port', '4318', '--no-open']);
+  assert.deepEqual(restartArgs(['node', '/x/bin/unvibe.js'], 4317), ['/x/bin/unvibe.js', '--port', '4317', '--no-open']);
+});

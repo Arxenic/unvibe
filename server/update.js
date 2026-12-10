@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HOME, loadSettings, readJSON, writeJSON } from './config.js';
+import { updateFiles, updateGit, restartSelf } from './selfupdate.js';
 import { DAY_MS, due, howTo, isSha, parseRepo, summarize, visible } from './updatefmt.js';
 
 const APP_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -54,12 +55,14 @@ const repoOf = () => {
   if (process.env.UNVIBE_UPDATE_REPO && /^[\w.-]+\/[\w.-]+$/.test(process.env.UNVIBE_UPDATE_REPO)) return process.env.UNVIBE_UPDATE_REPO;
   try { return parseRepo(JSON.parse(fs.readFileSync(path.join(APP_DIR, 'package.json'), 'utf8')).repository?.url); } catch { return null; }
 };
+const tarballBaseEnv = () => (/^https?:\/\//.test(process.env.UNVIBE_UPDATE_TARBALL || '') ? process.env.UNVIBE_UPDATE_TARBALL.replace(/\/$/, '') : null);   // tests and demos only
 const apiBase = () => (/^https?:\/\//.test(process.env.UNVIBE_UPDATE_API || '') ? process.env.UNVIBE_UPDATE_API.replace(/\/$/, '') : 'https://api.github.com');
 
 export function createUpdater({
   appDir = APP_DIR, file = path.join(HOME, 'update-check.json'), fetchFn = (...a) => fetch(...a),
   now = () => Date.now(), enabled = () => loadSettings().updateCheck !== false && process.env.UNVIBE_NO_UPDATE_CHECK !== '1',
   repo = repoOf(), base = apiBase(), platform = process.platform, log = () => {},
+  work = path.join(HOME, 'update-tmp'), tarballBase = tarballBaseEnv(), doFiles = updateFiles, doGit = updateGit,
 } = {}) {
   const read = () => readJSON(file, {}) || {};
   const save = (patch) => { const next = { ...read(), ...patch }; try { writeJSON(file, next); } catch {} return next; };
@@ -106,17 +109,33 @@ export function createUpdater({
     const r = s.result;
     return {
       ...out, available: visible(r, s.dismissedSha), pending: true, behind: r.behind, titles: r.titles, more: r.more, date: r.date, diverged: r.diverged,
-      latest: r.latest, how: howTo(build.kind, platform),
+      latest: r.latest, how: howTo(build.kind, platform), canApply: true,
       url: repo && isSha(build.sha) ? `https://github.com/${repo}/compare/${build.sha}...main` : null,
     };
   }
 
+  // Install the update we already know about and say it is done (the caller restarts Unvibe). Never two at once.
+  let applying = false;
+  async function apply() {
+    const build = installedBuild(appDir), s = read();
+    if (!enabled() || !build || s.installedSha !== build.sha || !s.result) throw Object.assign(new Error('No update to install.'), { status: 409 });
+    if (applying) throw Object.assign(new Error('An update is already being installed.'), { status: 409 });
+    applying = true;
+    try {
+      if (build.kind === 'git') await doGit({ appDir });
+      else await doFiles({ appDir, sha: s.result.latest, repo, workDir: work, ...(tarballBase ? { tarballUrl: `${tarballBase}/${s.result.latest}` } : {}) });
+      save({ result: null, installedSha: null, dismissedSha: null });   // forget: the restarted Unvibe will look again
+      return { ok: true };
+    } finally { applying = false; }
+  }
+
   function dismiss(sha) { if (isSha(sha)) save({ dismissedSha: sha }); return status(); }
 
-  return { check, status, dismiss, installedBuild: () => installedBuild(appDir) };
+  return { check, status, dismiss, apply, installedBuild: () => installedBuild(appDir) };
 }
 
 export const updater = createUpdater();
+export { restartSelf };
 
 // Called once when Unvibe starts: say what we already know, then look again in the background (and every few hours
 // while Unvibe stays open; check() itself only goes to the network once a day).
@@ -124,7 +143,7 @@ export function startBackground(u = updater, print = console.log) {
   let said = null;
   const say = () => {
     const s = u.status();
-    if (s.available && s.latest !== said) { said = s.latest; print(`Update available: ${s.behind} new change${s.behind === 1 ? '' : 's'}. ${s.how.text}${s.how.command ? ` (${s.how.command})` : ''}`); }
+    if (s.available && s.latest !== said) { said = s.latest; print(`Update available: ${s.behind} new change${s.behind === 1 ? '' : 's'}. Open Unvibe and click "Update now" at the top.`); }
   };
   say();
   const first = setTimeout(() => u.check().then(say), 3000); first.unref();
