@@ -614,10 +614,9 @@ const QUIZ_SYSTEM = `You are Unvibe, a patient senior developer teaching someone
 Write technically correct but simple English: short sentences, define any jargon the first time, refer to the learner's real code and line numbers.`;
 
 // Small AI job with fallback across the learner's AIs (same rules as explanations: caps, tiers, usage).
-function smallAIJob({ kind, id, lessonId, label, prompt, system, schema, order, outTokens, check, onData }) {
+function smallAIJob({ kind, id, lessonId, tier, level, label, prompt, system, schema, order, outTokens, check, onData }) {
   const settings = loadSettings();
-  const src = lessonSource(id, lessonId);
-  const cx = complexity(src.lesson, src.lines);
+  const cx = tier ? { tier } : (() => { const src = lessonSource(id, lessonId); return complexity(src.lesson, src.lines); })();
   const job = newJob(kind, id, [label]);
   (async () => {
     step(job, 0);
@@ -626,7 +625,7 @@ function smallAIJob({ kind, id, lessonId, label, prompt, system, schema, order, 
       const pl = tierPlan(cx.tier, provider, settings);
       if (!isFreeProvider(provider) && guardCap(provider, usage.estimate(provider, [{ inChars: prompt.length + system.length, outTokens, model: pl.model || 'sonnet' }]), settings)) { tried.push(`${WHO[provider]}: over your cap`); continue; }
       job.steps[0].note = `${WHO[provider]}${pl.model ? ' · ' + pl.model : ''}…`;
-      const r = await callAI(provider, settings, { system: system + '\n' + (LEVEL_TEXT[settings.level] || ''), prompt, schema, model: pl.model, effort: pl.effort, maxOut: Math.max(pl.maxOut || 0, outTokens) });
+      const r = await callAI(provider, settings, { system: system + '\n' + (LEVEL_TEXT[level || settings.level] || ''), prompt, schema, model: pl.model, effort: pl.effort, maxOut: Math.max(pl.maxOut || 0, outTokens) });
       usage.record({ provider, model: pl.model, task: kind, projectId: id, usage: r.usage });
       if (r.usage?.limits && !isFreeProvider(provider)) usage.setSnapshot(provider, r.usage.limits);
       if (!r.ok || !r.data || !check(r.data)) { tried.push(`${WHO[provider]}: ${short(r.error || 'unusable answer')}`); continue; }
@@ -681,3 +680,6 @@ export function startQuizExplain(id, lessonId, questionId, { order = [] } = {}) 
       return out;
     } });
 }
+
+// Shared with server/guide.js
+export { smallAIJob as aiJob, obj as schemaObj, arr as schemaArr, str as schemaStr, isFreeProvider, guardCap };

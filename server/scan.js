@@ -272,3 +272,33 @@ export function readLines(meta, relPath) {
   if (!abs.startsWith(path.resolve(meta.root))) throw new Error('Path outside the repo');
   return fs.readFileSync(abs, 'utf8').replace(/\r\n?/g, '\n').split('\n');
 }
+
+// What changed in the repo since Unvibe scanned it. Never touches the learner's copy (no pull): for a downloaded
+// repo it fetches the newest commits and compares; for a folder on this computer it compares with the commit that was
+// current when it was scanned, plus edits not committed yet. Lessons keep matching the code they were made from.
+export function changesSince(meta) {
+  const root = meta.root;
+  const run = (args) => execFileSync('git', gitArgs(['-C', root, ...args]), { encoding: 'utf8', timeout: 120_000, windowsHide: true, env: gitEnv(), maxBuffer: 32 << 20, stdio: ['ignore', 'pipe', 'pipe'] });
+  if (!gitAvailable()) return { ok: false, message: 'Git isn’t installed on this computer, so Unvibe can’t compare versions.' };
+  try { run(['rev-parse', '--is-inside-work-tree']); } catch { return { ok: false, message: 'This folder isn’t a Git repo, so there is no history to compare.' }; }
+  let base, target = null, where;
+  try {
+    if (meta.kind === 'git') {
+      base = run(['rev-parse', 'HEAD']).trim();
+      run(['fetch', '--quiet', '--depth', '50', 'origin']);
+      target = run(['rev-parse', 'FETCH_HEAD']).trim(); where = 'on GitHub';
+    } else {
+      base = run(['rev-list', '-1', `--before=${meta.scannedAt}`, 'HEAD']).trim();
+      where = 'in your folder';
+      if (!base) return { ok: false, message: 'There is no commit from before the scan to compare with.' };
+    }
+  } catch (e) { return { ok: false, message: gitError(e, meta.source).message }; }
+  const range = target ? [base, target] : [base];
+  const files = run(['diff', '--name-status', '-M', ...range]).trim().split('\n').filter(Boolean).map((l) => {
+    const [st, ...p] = l.split('\t'); return { status: st[0], path: p[p.length - 1].replace(/\\/g, '/'), from: p.length > 1 ? p[0] : null };
+  });
+  if (!target) for (const f of run(['ls-files', '--others', '--exclude-standard']).trim().split('\n').filter(Boolean)) files.push({ status: 'A', path: f.replace(/\\/g, '/'), from: null, untracked: true });
+  const patch = files.length ? run(['diff', '-M', '--unified=3', ...range]) : '';
+  const commits = run(['log', '--format=%h %s', `${base}..${target || 'HEAD'}`]).trim().split('\n').filter(Boolean).slice(0, 30);
+  return { ok: true, base: base.slice(0, 7), target: target ? target.slice(0, 7) : 'working copy', where, files, patch, commits };
+}

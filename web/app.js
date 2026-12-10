@@ -1,6 +1,7 @@
 import { GhostEditor } from './editor.js';
 import { functionAt, lineLabel } from './lessonview.js';
 import { renderApp, renderLive, stopLivePolling } from './live.js';
+import { syncGuide, hideGuide } from './guide.js';
 
 const TOKEN = document.querySelector('meta[name=unvibe-token]').content;
 const $ = (s, r = document) => r.querySelector(s);
@@ -86,6 +87,7 @@ async function route() {
   try {
     if (!S.state) S.state = await api('GET', '/api/state');
     if (!S.catalog) S.catalog = await api('GET', '/api/free/catalog');
+    if (!m) hideGuide();
     if (h === '/settings') { S.project = null; renderTop(); return renderSettings(); }
     const c = h.match(/^\/connect(?:\/([\w-]+))?$/);
     if (c) { S.project = null; renderTop(); return renderConnect(c[1]); }
@@ -93,6 +95,7 @@ async function route() {
     const id = m[1];
     if (S.projectId !== id || !S.project) { S.project = await api('GET', `/api/projects/${id}`); S.projectId = id; }
     const lctx = { api, toast, view, project: S.project };
+    queueMicrotask(() => syncGuide({ api, toast, project: S.project, lessonId: m[2] === 'l' ? m[3] : null }).catch(() => {}));
     if (m[2] === 'app') { S.project = await api('GET', `/api/projects/${id}`); lctx.project = S.project; renderTop('app'); return renderApp(lctx, query); }
     if (m[2] === 'live') { (S.liveSub ||= {})[id] = m[3] || 'app'; renderTop('live'); return renderLive(lctx, m[3] || 'app', query); }
     if (!S.project.analysis) { renderTop('path'); return renderOverview(); }
@@ -104,6 +107,7 @@ async function route() {
   }
 }
 window.addEventListener('hashchange', route);
+window.addEventListener('unvibe-focus', (e) => { if (S.project?.meta.id === e.detail.pid) { S.project.focus = e.detail.focus; if (/\/path(\?|$)/.test(location.hash)) renderPath(); } });
 
 async function refreshState(force) {
   S.state = await api('GET', '/api/state' + (force ? '?refresh=1' : ''));
@@ -684,11 +688,17 @@ function renderPath() {
   const topC = Object.entries(concepts).sort((a, b) => b[1] - a[1]).slice(0, 12);
   const fileLines = Object.fromEntries(p.inventory.files.map((f) => [f.path, f.lines]));
   const st = an.stack || {};
+  const focusList = p.focus || [];
+  const fid = new URLSearchParams(location.hash.split('?')[1] || '').get('focus');
+  const focus = focusList.find((f) => f.id === fid) || null;
+  const inFocus = (id) => !focus || focus.lessonIds.includes(id);
   view.innerHTML = `<div class="pathv">
     <div class="main">
       <div class="phead"><h2>Rebuild ${esc(p.meta.name)}</h2><span class="sub">${an.lessons.length} lessons · ${done} done</span><div class="bar"><i class="add" style="width:${100 * done / an.lessons.length}%"></i></div></div>
       <p class="summary">${esc(an.summary)}</p>
-      ${an.chapters.map((ch, ci) => `<div class="chap"><h3><span>${ci + 1}</span>${esc(ch.title)}</h3>${ch.lessons.map((id) => {
+      ${focusList.length ? `<div class="focusbar"><span class="sub">Show</span><a class="fchip ${focus ? '' : 'on'}" href="#/p/${p.meta.id}/path">All lessons <span>${an.lessons.length}</span></a>${focusList.map((f) => `<a class="fchip ${focus?.id === f.id ? 'on' : ''}" href="#/p/${p.meta.id}/path?focus=${f.id}">${esc(f.title)} <span>${f.lessonIds.length}</span></a>`).join('')}${focus ? `<button class="link" id="rmFocus" style="margin-left:auto">Remove this focus path</button>` : ''}</div>` : ''}
+      ${focus ? `<div class="sub" style="margin:-4px 0 14px">A focus path the guide made for you: only the lessons about “${esc(focus.title)}”, in learning order.</div>` : ''}
+      ${an.chapters.filter((ch) => ch.lessons.some(inFocus)).map((ch, ci) => `<div class="chap"><h3><span>${ci + 1}</span>${esc(ch.title)}</h3>${ch.lessons.filter(inFocus).map((id) => {
         const l = an.lessons.find((x) => x.id === id), d = p.progress[id]?.done, isNext = nx?.id === id;
         return `<a class="lesson ${d ? 'done' : ''} ${isNext ? 'next' : ''}" href="#/p/${p.meta.id}/l/${id}">
           <span class="num">${lnum(id)}</span>
@@ -712,6 +722,7 @@ function renderPath() {
       <div style="margin-top:8px"><button class="link" id="reanalyze">Analyze again</button></div>
     </aside></div>`;
   bindPrep(p);
+  const rf = $('#rmFocus'); if (rf) rf.onclick = async () => { await api('POST', `/api/projects/${p.meta.id}/guide/focus/remove`, { fid: focus.id }); p.focus = focusList.filter((f) => f.id !== focus.id); location.hash = `#/p/${p.meta.id}/path`; };
   $('#reanalyze').onclick = async () => {
     if (!confirm('Analyze this repo again? Lessons you finished stay marked as done.')) return;
     S.project.analysis = null; S.project.estimates = await api('GET', `/api/projects/${p.meta.id}/estimates`); renderTop(); renderOverview();

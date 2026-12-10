@@ -19,11 +19,12 @@ import * as runner from './runner.js';
 import * as dbview from './dbview.js';
 import * as github from './github.js';
 import * as local from './local.js';
+import * as guide from './guide.js';
 
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
 const TOKEN = crypto.randomBytes(18).toString('hex');
 const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(WEB, '..', 'package.json'), 'utf8')).version; } catch { return '0'; } })();
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.glb': 'model/gltf-binary', '.webp': 'image/webp' };
 
 let statusCache = { t: 0, v: null };
 async function providerStatus(force) {
@@ -62,6 +63,7 @@ function projectPayload(id) {
   if (an) for (const l of an.lessons) explained[l.id] = l.kind === 'commands' || fs.existsSync(A.lessonFile(id, l.id));
   return {
     meta: { id: meta.id, name: meta.name, source: meta.source, kind: meta.kind, scannedAt: meta.scannedAt },
+    focus: guide.history(id).focus || [],
     inventory: { totals: inv.totals, languages: inv.languages, committedEnv: inv.committedEnv, files: inv.files.map((f) => ({ path: f.path, lang: f.lang, lines: f.lines })) },
     analysis: an, progress, explained,
     ownWords: Object.fromEntries(Object.entries(A.reflections(id)).map(([k, v]) => [k, Math.max(...v.map((x) => x.score))])),
@@ -289,6 +291,25 @@ route('POST', '/api/local/inspect', async (req, q, body) => {
   if (!dir) throw httpErr(403, 'Choose that folder from the list or the folder dialog first.');
   return local.describe(dir);
 });
+
+// ----- the guide: questions about this one project -----
+async function guideOrder(id, question, kind) {
+  const tier = guide.tierFor(question || '', kind);
+  return router.byTier(await orderFor('lesson').catch(() => []), tier, 20000, loadSettings());
+}
+route('GET', '/api/projects/:id/guide', async (req, q, body, { id }) => { if (!A.loadMeta(id)) throw httpErr(404, 'No such project'); return guide.history(id); });
+route('POST', '/api/projects/:id/guide/estimate', async (req, q, body, { id }) => {
+  if (!A.loadMeta(id)) throw httpErr(404, 'No such project');
+  const question = String(body?.question || '').slice(0, guide.MAX_Q);
+  return guide.estimate(id, question, { kind: body?.kind, lessonId: body?.lessonId, order: await guideOrder(id, question, body?.kind) });
+});
+route('POST', '/api/projects/:id/guide/ask', async (req, q, body, { id }) => {
+  const question = String(body?.question || '');
+  try { return guide.ask(id, { question, kind: body?.kind === 'changes' ? 'changes' : 'ask', lessonId: typeof body?.lessonId === 'string' ? body.lessonId : null, simpler: !!body?.simpler, order: await guideOrder(id, question, body?.kind) }); }
+  catch (e) { throw httpErr(e.status || 500, e.message); }
+});
+route('POST', '/api/projects/:id/guide/clear', async (req, q, body, { id }) => guide.clearHistory(id));
+route('POST', '/api/projects/:id/guide/focus/remove', async (req, q, body, { id }) => guide.removeFocus(id, String(body?.fid || '')));
 
 route('POST', '/api/quit', async () => { runner.stopAll(); setTimeout(() => process.exit(0), 300); return { ok: true }; });
 

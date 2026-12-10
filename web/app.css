@@ -20,8 +20,9 @@ main{min-height:0;overflow:hidden;display:grid}
 
 /* top bar */
 .top{display:flex;align-items:center;gap:16px;padding:0 14px;border-bottom:1px solid var(--line);background:var(--panel)}
-.brand{font-family:var(--mono);font-weight:500;letter-spacing:-.02em;font-size:15px}
-.brand b{color:var(--acc);font-weight:500}
+.brand{display:flex;align-items:center;gap:9px;font:700 18px/1 var(--sans);letter-spacing:-.035em;color:#ededed}
+.brand img{display:block;filter:drop-shadow(0 0 6px rgba(245,166,35,.35))}
+.brand b{color:#F5A623;font-weight:700}
 .repo{font-family:var(--mono);font-size:12px;color:var(--mute);padding:3px 8px;border:1px solid var(--line2);border-radius:4px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .steps{display:flex;gap:2px}
 .steps a{padding:6px 11px;border-radius:5px;color:var(--mute);font-size:13px}
@@ -686,3 +687,66 @@ svg.wires path.now{stroke:var(--acc);stroke-width:2;stroke-dasharray:5 4;animati
 .hero{grid-template-columns:minmax(0,1fr) 260px;gap:40px}
 .typed{font-size:35px}
 .ring span{display:flex;align-items:baseline;justify-content:center}
+
+/* ---------- guide bot ---------- */
+.gfab{position:fixed;right:22px;bottom:18px;width:104px;height:128px;z-index:40;border-radius:20px;cursor:pointer;background:none}
+.gfab canvas,.gfab .gfabimg{width:100%;height:100%;display:block;filter:drop-shadow(0 10px 24px rgba(0,0,0,.55))}
+.gfab:hover canvas{filter:drop-shadow(0 10px 24px rgba(0,0,0,.55)) drop-shadow(0 0 14px rgba(245,166,35,.35))}
+.gfab::after{content:"Ask";position:absolute;left:50%;bottom:-2px;translate:-50% 0;font:600 11px var(--sans);color:#1a1307;background:#F5A623;border-radius:999px;padding:1px 9px;box-shadow:0 4px 12px rgba(0,0,0,.4)}
+.gbubble{position:absolute;right:92px;bottom:78px;width:210px;text-align:left;font-size:12.5px;line-height:1.4;color:var(--ink);background:var(--panel2);border:1px solid var(--acc-line);border-radius:12px 12px 2px 12px;padding:9px 11px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.gpanel{position:fixed;right:0;top:46px;bottom:0;width:min(420px,100vw);z-index:45;background:var(--panel);border-left:1px solid var(--line2);display:flex;flex-direction:column;box-shadow:-20px 0 60px rgba(0,0,0,.45)}
+body.guide-open main{margin-right:min(420px,100vw)}
+@media (max-width:900px){body.guide-open main{margin-right:0}}
+.ghead{display:grid;grid-template-columns:96px 1fr auto;align-items:center;gap:10px;padding:10px 14px 8px;border-bottom:1px solid var(--line);
+  background:radial-gradient(90% 120% at 10% 0%,rgba(245,166,35,.12),transparent 60%)}
+.gbig{width:96px;height:112px;display:block}
+img.gbig{object-fit:contain}
+.gname{font-weight:700;font-size:16px;letter-spacing:-.01em}
+.gtools{display:flex;gap:10px;align-items:center;align-self:start;margin-top:6px}
+.gx{width:28px;height:28px;border-radius:6px;color:var(--mute)}
+.gx:hover{background:var(--panel2);color:var(--ink)}
+.gfocus{padding:0 14px}
+.gfocus:not(:empty){padding:10px 14px 0;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.gfocus .k{width:100%;margin-bottom:2px}
+.fchip{display:inline-flex;gap:6px;align-items:center;font-size:12px;padding:3px 10px;border:1px solid var(--line2);border-radius:999px;color:var(--mute);background:var(--bg)}
+.fchip span{font:11px var(--mono);color:var(--dim)}
+.fchip:hover,.fchip.on{color:var(--ink);border-color:var(--acc-line);background:var(--acc-soft)}
+.focusbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 14px}
+.gmsgs{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
+.gempty{padding:14px;border:1px dashed var(--line2);border-radius:10px;color:var(--mute);font-size:13px}
+.gempty b{color:var(--ink)}
+.gempty p{margin:6px 0 0}
+.gm{max-width:92%;font-size:13px;line-height:1.55;border-radius:12px;padding:9px 12px}
+.gm.you{align-self:flex-end;background:var(--acc-soft);border:1px solid var(--acc-line);border-bottom-right-radius:3px;white-space:pre-wrap}
+.gm.bot{align-self:flex-start;background:var(--panel2);border:1px solid var(--line2);border-bottom-left-radius:3px}
+.gm.bot.off{border-style:dashed;color:var(--mute)}
+.gm p{margin:0 0 7px}.gm p:last-child{margin:0}
+.gm ul{margin:4px 0 8px;padding-left:18px}.gm li{margin:2px 0}
+.gm code{font:12px var(--mono);background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+.gfiles{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.gfile{display:inline-flex;gap:6px;align-items:center;font-size:11.5px;padding:2px 8px;border:1px solid var(--line2);border-radius:6px;background:var(--bg)}
+.gfile[href]:hover{border-color:var(--acc-line)}
+.gfile .gl{font:10.5px var(--mono);color:var(--acc)}
+.gfocusmade{display:flex;gap:6px;align-items:center;margin-top:8px;padding:7px 10px;border:1px solid var(--acc-line);border-radius:8px;background:var(--acc-soft);font-size:12.5px}
+.gfocusmade span{margin-left:auto;color:var(--acc);font-weight:600}
+.gfu{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px}
+.gby{margin-top:6px;font:10.5px var(--mono);color:var(--dim)}
+.gm.thinking{display:flex;gap:4px;align-items:center;color:var(--mute)}
+.gm.thinking span{width:6px;height:6px;border-radius:50%;background:var(--acc);animation:gdot 1s infinite}
+.gm.thinking span:nth-child(2){animation-delay:.15s}.gm.thinking span:nth-child(3){animation-delay:.3s}
+@keyframes gdot{0%,100%{opacity:.25;translate:0 0}50%{opacity:1;translate:0 -3px}}
+.gquick{display:flex;gap:6px;overflow-x:auto;padding:8px 14px 0;scrollbar-width:none}
+.gchip{flex:none;font-size:12px;padding:4px 10px;border:1px solid var(--line2);border-radius:999px;color:var(--mute);background:var(--bg);text-align:left}
+.gchip:hover{color:var(--ink);border-color:var(--acc-line)}
+.gfu .gchip{flex:initial}
+.gform{display:flex;gap:8px;padding:10px 14px 6px;align-items:flex-end}
+.gform textarea{flex:1;resize:none;background:var(--bg);border:1px solid var(--line2);border-radius:8px;padding:8px 10px;font:13px/1.45 var(--sans);color:inherit;outline:none;max-height:140px}
+.gform textarea:focus{border-color:var(--acc-line)}
+.gcost{padding:0 14px 10px;font-size:11.5px}
+@media (prefers-reduced-motion:reduce){.gm.thinking span{animation:none}}
+
+.ghead{grid-template-columns:132px 1fr auto;padding:6px 14px 4px}
+.gbig{width:132px;height:150px}
+.gfocus:not(:empty){flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.gfocus .k{width:auto;flex:none;margin:0 4px 0 0}
+.gfocus .fchip{flex:none}
