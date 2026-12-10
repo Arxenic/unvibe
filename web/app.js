@@ -411,14 +411,58 @@ function bindLocal() {
 const anyAI = (st) => ['claude', 'codex'].some((p) => st.providers[p]?.loggedIn) || connectedFree(st).length > 0;
 const rerender = () => (location.hash.startsWith('#/settings') ? renderSettings() : renderHome());
 
+// GitHub-style language colours, so the bar on each project card reads at a glance.
+const LANG_COLOR = { JavaScript: '#f1e05a', TypeScript: '#3178c6', Python: '#3572A5', PHP: '#7a86b8', Astro: '#ff5a03', CSS: '#7b5fbf', SCSS: '#c6538c', HTML: '#e34c26',
+  Vue: '#41b883', Svelte: '#ff3e00', Go: '#00ADD8', Rust: '#dea584', Java: '#b07219', Kotlin: '#A97BFF', Ruby: '#cc342d', 'C#': '#178600', 'C++': '#f34b7d', C: '#8b8b8b',
+  Blade: '#f7523f', JSON: '#9a9a9a', Shell: '#89e051', SQL: '#e38c00', Dart: '#00B4AB', Swift: '#F05138', Markdown: '#6b7280', YAML: '#cb171e' };
+const langColor = (l) => LANG_COLOR[l] || '#8a8780';
+function ago(iso) {
+  if (!iso) return '';
+  const d = (Date.now() - new Date(iso)) / 1000;
+  if (d < 90) return 'just now'; if (d < 3600) return `${Math.round(d / 60)} min ago`; if (d < 86400) return `${Math.round(d / 3600)} h ago`;
+  const days = Math.round(d / 86400); return days === 1 ? 'yesterday' : days < 30 ? `${days} days ago` : new Date(iso).toLocaleDateString();
+}
+const shortSrc = (s) => s.replace(/^https:\/\/github\.com\//, 'github.com/').replace(/\.git$/, '');
+const lessonTag = (id) => (/^C/.test(id) ? '$' + id.slice(1) : id);
+function langBar(langs) {
+  const tot = langs.reduce((a, l) => a + l.lines, 0); if (!tot) return '';
+  return `<div class="lbar" aria-hidden="true">${langs.map((l) => `<i style="flex:${l.lines};background:${langColor(l.lang)}"></i>`).join('')}</div>
+    <div class="llegend">${langs.slice(0, 3).map((l) => `<span><i style="background:${langColor(l.lang)}"></i>${esc(l.lang)} <span class="lp">${Math.round(100 * l.lines / tot)}%</span></span>`).join('')}</div>`;
+}
+const HEAD = 'Learn the app you already have';
+let headTyped = false; // the headline types itself once per session
 function renderHome() {
   const st = S.state;
   const n = st.projects.length;
   const helper = localStorage.getItem('uv:addHelper') || '';
+  const recent = st.projects.filter((p) => p.analyzed && p.lastAt && p.next).sort((a, b) => b.lastAt.localeCompare(a.lastAt))[0];
+  const rest = st.projects.filter((p) => p !== recent);
+  const pc = (p) => (p.lessons ? Math.round(100 * p.done / p.lessons) : 0);
   view.innerHTML = `<div class="page"><div class="pg home2">
-    <header class="hhead"><h1>Learn the app you already have</h1>
-      <p>Point Unvibe at your repo. It builds a course from your own code, in the order a developer would build it, and you rebuild it by hand.</p></header>
+    <header class="hero">
+      <div class="htext">
+        <h1 class="typed" aria-label="${HEAD}"><span class="tdone" aria-hidden="true">${headTyped ? HEAD : ''}</span><span class="caret" aria-hidden="true"></span><span class="tghost" aria-hidden="true">${headTyped ? '' : HEAD}</span></h1>
+        <p>Point Unvibe at your repo. It builds a course from your own code, in the order a developer would build it, and you rebuild it by hand.</p>
+      </div>
+      <ol class="how" aria-label="How it works">
+        <li><b>Scan</b><span>Unvibe reads your repo. Free, no AI.</span></li>
+        <li><b>Map</b><span>Your AI turns it into lessons, setup commands first.</span></li>
+        <li><b>Rebuild</b><span>You type it back, line by line, with every part explained.</span></li>
+      </ol>
+    </header>
     ${anyAI(st) ? '' : `<div class="notice"><div><b>Connect an AI to get started.</b> Unvibe uses it to map your app and explain each part. Your Claude or ChatGPT subscription works, and so do free AIs.</div><a class="btn pri" href="#/settings">Set up an AI</a></div>`}
+    ${recent ? `<a class="resume" href="#/p/${recent.id}/l/${recent.next.id}">
+      <div class="rl">
+        <div class="rk">Continue where you left off</div>
+        <div class="rname">${esc(recent.name)}</div>
+        <div class="rnext"><span class="lid">${esc(lessonTag(recent.next.id))}</span>${esc(recent.next.title)}</div>
+        <div class="rmeta">Last worked ${esc(ago(recent.lastAt))}</div>
+      </div>
+      <div class="rr">
+        <div class="ring" style="--p:${pc(recent)}"><span>${pc(recent)}<small>%</small></span></div>
+        <div class="sub">${recent.done} of ${recent.lessons} lessons</div>
+        <span class="btn pri">Continue</span>
+      </div></a>` : ''}
     <section class="addcard" aria-labelledby="addH">
       <h2 id="addH">Add a project</h2>
       <div class="urlin"><input id="src" placeholder="github.com/you/your-app  or  a folder" spellcheck="false" autocomplete="off" aria-label="GitHub link or folder"><button class="btn" id="browseBtn" type="button">Browse…</button><button class="btn pri" id="scanBtn">Scan</button></div>
@@ -431,16 +475,23 @@ function renderHome() {
       <div class="hpanel" id="ghbox" ${helper === 'gh' ? '' : 'hidden'}></div>
     </section>
     <section aria-labelledby="projH">
-      <div class="sechead"><h2 id="projH">Your projects</h2>${n ? `<span class="sub">${n}</span>` : ''}</div>
-      ${n ? `<div class="pgrid">${st.projects.map((p) => {
-        const pc = p.lessons ? Math.round(100 * p.done / p.lessons) : 0;
-        return `<a class="pcard2" href="#/p/${p.id}">
-          <div class="t">${esc(p.name)}</div>
-          <div class="s" title="${esc(p.source)}">${esc(p.source.replace(/^https:\/\/github\.com\//, 'github.com/').replace(/\.git$/, ''))}</div>
-          <div class="pfoot">${p.analyzed ? `<div class="bar"><i class="add" style="width:${pc}%"></i></div><span>${p.done} of ${p.lessons} lessons</span>` : '<span class="sub">Not mapped yet. Open it to start.</span>'}</div></a>`;
-      }).join('')}</div>` : '<div class="emptyp">Nothing here yet. Paste a link or a folder above and press Scan.</div>'}
+      <div class="sechead"><h2 id="projH">Your projects</h2>${n ? `<span class="count">${n}</span>` : ''}</div>
+      ${n ? `<div class="pgrid">${(recent ? [recent, ...rest] : rest).map((p) => `<a class="pcard2" href="#/p/${p.id}">
+          <div class="ph"><span class="t">${esc(p.name)}</span>${p.analyzed ? `<span class="pct">${pc(p)}%</span>` : ''}</div>
+          <div class="s" title="${esc(p.source)}">${esc(shortSrc(p.source))}</div>
+          ${langBar(p.langs || [])}
+          <div class="pnext">${p.analyzed ? (p.next ? `<span class="k2">Up next</span> ${esc(p.next.title)}` : '<span class="k2 ok">Finished</span> every lesson') : '<span class="k2">Not mapped yet.</span> Open it to build the lessons.'}</div>
+          <div class="pfoot">${p.analyzed ? `<div class="bar"><i class="add" style="width:${pc(p)}%"></i></div><span class="nums">${p.done}/${p.lessons}</span>` : ''}<span class="when">${p.lastAt ? esc(ago(p.lastAt)) : 'added ' + esc(ago(p.scannedAt))}</span></div></a>`).join('')}</div>`
+      : '<div class="emptyp">Nothing here yet. Paste a link or a folder above and press Scan.</div>'}
     </section>
   </div></div>`;
+  // headline: types itself once per session (skipped when the system asks for reduced motion)
+  if (!headTyped) {
+    headTyped = true;
+    const done = $('.tdone'), ghost = $('.tghost');
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { done.textContent = HEAD; ghost.textContent = ''; }
+    else { let k = 0; const tick = () => { if (!done.isConnected) return; k++; done.textContent = HEAD.slice(0, k); ghost.textContent = HEAD.slice(k); if (k < HEAD.length) setTimeout(tick, 28 + Math.random() * 45); }; setTimeout(tick, 350); }
+  }
   const doScan = async () => {
     const src = $('#src').value.trim(); if (!src) return $('#src').focus();
     const b = $('#scanBtn'); b.disabled = true; b.textContent = 'Scanning…'; $('#scanErr').textContent = '';

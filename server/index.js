@@ -43,7 +43,13 @@ function listProjects() {
     const an = A.loadAnalysis(id);
     const prog = readJSON(path.join(A.projectDir(id), 'progress.json'), {});
     const done = Object.values(prog).filter((p) => p.done).length;
-    return { id, name: meta.name, source: meta.source, scannedAt: meta.scannedAt, analyzed: !!an, lessons: an?.lessons.length || 0, done };
+    // For the home cards: language mix, the next lesson, and when the learner last worked on it.
+    const inv = A.loadInventory(id);
+    const langs = (inv?.languages || []).slice(0, 5).map((l) => ({ lang: l.lang, lines: l.lines }));
+    const nx = an?.lessons.find((l) => !prog[l.id]?.done);
+    const lastAt = Object.values(prog).map((p) => p.at || '').sort().pop() || null;
+    return { id, name: meta.name, source: meta.source, scannedAt: meta.scannedAt, analyzed: !!an, lessons: an?.lessons.length || 0, done,
+      langs, next: nx ? { id: nx.id, title: nx.title } : null, lastAt };
   }).filter(Boolean).sort((a, b) => (b.scannedAt || '').localeCompare(a.scannedAt || ''));
 }
 
