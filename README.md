@@ -20,6 +20,16 @@
 irm unvibeapp.vercel.app/install | iex
 ```
 
+**Mac (no GitHub or coding setup needed):** open Terminal (Cmd+Space, type Terminal), paste this line and press Return:
+
+```bash
+curl -fsSL https://unvibeapp.vercel.app/install.sh | bash
+```
+
+In about a minute it installs a private copy of Node.js if needed, adds **Unvibe** to Applications (find it with Spotlight or Launchpad), makes the website's "Open Unvibe" button work, and opens Unvibe in your browser. No admin password, no security warning. macOS 11 or newer, Apple silicon or Intel. Run the same line again to update; add `-s -- --uninstall` after `bash` to remove it. Your projects stay in `~/.unvibe`.
+
+**Linux** (not tested yet): install Node.js 20+, then `npx github:Arxenic/unvibe`.
+
 **From source** (Node.js 20+):
 
 ```bash
@@ -63,7 +73,7 @@ Each part of your code gets a complexity level (simple, medium or complex) from 
 ## Status
 
 Early. Working now: scan, analysis (Claude and ChatGPT), usage %, app map, learning path, ghost-typing workbench, explanations, checkpoints, progress.
-Free-AI connectors are tested against a simulated provider server; real keys haven't been tried yet. Not yet: running your code, re-sync after new commits, an installer for Mac/Linux.
+Free-AI connectors are tested against a simulated provider server; real keys haven't been tried yet. Not yet: re-sync after new commits, an installer for Linux. The Mac installer is tested on Apple silicon (macOS 26); Intel Macs, older macOS and Macs without the developer tools are covered by code and automated tests but not tried by hand.
 
 Docs: `docs/VISION.md` (the idea and decisions), `docs/ARCHITECTURE.md` (how it works). The first clickable mock-up is in `concept/prototype.html`.
 

@@ -120,9 +120,9 @@ Your computer
   - Real repos:
     - Portfolio (Vite; port clash 5173 → 5174 handled).
     - betterbauan (Astro; its Vercel `api/chat` is marked remote).
-  - Not tested: Postgres/MySQL/MongoDB bridges (no server on this PC), Django, FastAPI, Nuxt, SvelteKit, macOS/Linux.
+  - Not tested: Postgres/MySQL/MongoDB bridges (no server on this PC), Django, FastAPI, Nuxt, SvelteKit, Linux. macOS: see §4c.
 
-## 4c. Windows installer and website (`site/`)
+## 4c. Installers and website (`site/`)
 
 - `site/index.html` is the download page (GitHub Pages workflow in `.github/workflows/pages.yml`; it needs a public repo).
 - `Unvibe-Setup.cmd` → `install.ps1` (no admin rights):
@@ -132,6 +132,27 @@ Your computer
   4. Adds an uninstaller with an "Installed apps" entry.
 - `bin/unvibe.js` is single-instance: if Unvibe already answers `/api/ping`, it just opens the browser. Launched from the shortcut, it logs to `data/unvibe.log`. The "Stop Unvibe" link calls `/api/quit`.
 - **Tested end to end on this PC:** install with a portable Node download (7 s), the `unvibe://` launch, the single-instance check, the no-Git zip download, Stop, and uninstall leaving nothing behind.
+
+### macOS (`site/install.sh`)
+
+- One line in Terminal: `curl -fsSL https://unvibeapp.vercel.app/install.sh | bash`. Bash 3.2 (what every Mac ships); the whole script is inside `main()`, called on the last line, so a cut-off download can't run half of it. No admin rights.
+  1. Node ≥20 from Homebrew or nodejs.org (`/opt/homebrew/bin`, `/usr/local/bin`) is used as is. nvm/fnm/asdf paths can move or vanish when the user switches versions, so otherwise it downloads the newest LTS `.tar.xz` (≈30 MB, checksum checked against `SHASUMS256.txt`, headers removed) into `~/Library/Application Support/Unvibe/node`. If that Node won't run on an older macOS, it tries the previous LTS.
+  2. Downloads the app pinned to the commit GitHub reports (codeload tarball), checks it is Unvibe, swaps it into `…/Unvibe/app` (old copy kept until the new one is in place) and writes `.unvibe-build.json` so the update notice and **Update now** work.
+  3. Builds `~/Applications/Unvibe.app`: a shell-script bundle that starts Node detached with `--home ~/.unvibe --log` and quits (or just opens the browser if Unvibe already answers). `Info.plist` claims `unvibe://`, so the website's "Open Unvibe" button works; the icon is made from `site/assets/unvibe-512.png` with `sips`/`iconutil`. Registered with `lsregister -f`.
+  4. Writes `…/Unvibe/uninstall.sh` (also `install.sh --uninstall`): stops Unvibe by its path, unregisters and removes the app and install folder, keeps `~/.unvibe` unless `--all`.
+- Data lives in `~/.unvibe`, the same folder as every other way of running Unvibe on a Mac, so switching from `npm start`/`npx` keeps your projects. It is outside the app folder, which the self-update requires.
+- Files made by a script with curl carry no quarantine flag, so Gatekeeper shows no warning (checked with `xattr`). That is why there is no downloadable `.command`/`.app`: those would be quarantined, need "Open Anyway" in System Settings, and lose the executable bit.
+- **What a Mac does differently (handled in `server/platform.js`):**
+  - Apps opened from Finder, the Dock or a link get a bare PATH (`/usr/bin:/bin:/usr/sbin:/sbin`). `fixMacPath()` (called first thing in `bin/unvibe.js`) adds Unvibe's own Node folder, Homebrew, `/usr/local/bin`, `~/.local/bin`… and, when PATH looks bare, the PATH a login shell reports (4 s limit). Without it Claude, ChatGPT, `gh`, Homebrew git and the `node` that npm scripts call were all "not installed".
+  - npm lives in `<node>/../lib/node_modules/npm` on macOS/Linux, not next to `node` as on Windows (`npmCli()`).
+  - Without the Command Line Tools, `/usr/bin/git` and `/usr/bin/python3` open an "install developer tools" window instead of failing. `blockedByMacShim()` treats them as missing (Git falls back to the .zip download).
+- **Tested on this Mac (Apple silicon):** install with a real private-Node download (≈1 min), into a folder with a space; opening it with a Finder-style bare PATH (Claude and ChatGPT found; they weren't before); the `unvibe://` link; **Update now** on the installed layout (restart keeps the PATH); re-install over an existing copy; uninstall leaving nothing registered. Not tried by hand: Intel Macs, macOS older than 26, a Mac without the Command Line Tools.
+
+### Checks on every pull request (`.github/workflows/test.yml`)
+
+- `npm test` on Windows, macOS and Linux, Node 20 and 22. `test/install-sh.test.js` runs the real Mac installer against a stand-in download (skipped off macOS).
+- A fresh Mac runner installs with `install.sh`, starts the app with a bare PATH, waits for `/api/ping` and uninstalls; a fresh Windows runner does the same with `install.ps1`, the `.vbs` launcher and `uninstall.ps1`.
+
 
 ## 5. Usage as a % of the plan
 
@@ -147,4 +168,4 @@ Your computer
 
 - Running the learner's code. Locally is the natural fit (it's their own code). Plan: an AI-written run recipe that the user confirms, executed in a copy of the project, plus behaviour checks (same requests, same responses).
 - Re-sync after new commits (re-analyze changed files only, cached by file hash).
-- Mac/Linux installer (only an untested `npx github:Arxenic/unvibe` route for now). Real-key tests of each free provider.
+- Linux installer (only an untested `npx github:Arxenic/unvibe` route for now). Real-key tests of each free provider.
