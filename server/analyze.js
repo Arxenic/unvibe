@@ -629,7 +629,8 @@ function smallAIJob({ kind, id, lessonId, tier, level, label, prompt, system, sc
       usage.record({ provider, model: pl.model, task: kind, projectId: id, usage: r.usage });
       if (r.usage?.limits && !isFreeProvider(provider)) usage.setSnapshot(provider, r.usage.limits);
       if (!r.ok || !r.data || !check(r.data)) { tried.push(`${WHO[provider]}: ${short(r.error || 'unusable answer')}`); continue; }
-      job.result = onData(r.data, { provider, model: r.usage?.model || pl.model || null, tier: cx.tier });
+      try { job.result = onData(r.data, { provider, model: r.usage?.model || pl.model || null, tier: cx.tier }); }
+      catch (e) { fail(job, new Error(`The answer came back but couldn’t be saved: ${short(e.message)}`)); return; }
       step(job, 0, 'done', `by ${WHO[provider]}`); job.status = 'done';
       return;
     }

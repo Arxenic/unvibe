@@ -16,6 +16,9 @@ const METHOD_CLS = (m) => ({ GET: 'm-get', POST: 'm-post', PUT: 'm-put', PATCH: 
 // "List" shows the same parts as three filterable columns.
 const MAP_STATUS_TXT = { done: 'Learned', next: 'Your next lesson', started: 'In progress', todo: 'Not learned yet', none: 'Not in your lessons' };
 let peleP = null;
+// Remembering Map/List is a nicety: if the browser blocks storage, just don't remember.
+const prefGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const prefSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* not saved, still switches */ } };
 const loadPele = () => (peleP ||= Promise.all([import('./vendor/pele/core.js'), import('./vendor/pele/diagrams/flowchart.js')])
   .then(([core, fc]) => { core.register(fc.default); return core; })
   .catch((e) => { peleP = null; throw e; }));
@@ -48,7 +51,7 @@ export async function renderApp(c, query) {
   const BP = await import('./blueprint.js');
   const nextId = BP.nextLesson(p.analysis, p.progress);
   const pct = parts.progress.total ? Math.round(100 * parts.progress.built / parts.progress.total) : 0;
-  let mode = query.get('view') === 'list' ? 'list' : query.get('view') === 'map' ? 'map' : (localStorage.getItem('unvibe.blueprintView') || 'map');
+  let mode = query.get('view') === 'list' ? 'list' : query.get('view') === 'map' ? 'map' : (prefGet('unvibe.blueprintView') || 'map');
   if (!all.length) mode = 'list';
 
   const card = (x) => `<button class="pc st-${x.status}" data-id="${esc(x.id)}" title="${esc(x.file)}${x.line > 1 ? ':' + x.line : ''}">
@@ -273,7 +276,7 @@ export async function renderApp(c, query) {
 
   // ---------- wiring ----------
   const setMode = (m) => {
-    mode = m; localStorage.setItem('unvibe.blueprintView', m);
+    mode = m; prefSet('unvibe.blueprintView', m);
     $$('.bptools .seg button').forEach((b) => { const on = b.dataset.mode === m; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
     $('#bpboard').hidden = m !== 'map'; $('#pcols').hidden = m !== 'list';
     if (m === 'map') drawMap(); else wires();

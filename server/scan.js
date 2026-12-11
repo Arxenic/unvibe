@@ -273,7 +273,10 @@ export function repoDigest(meta, inv, { scope = 'all', maxChars = 140_000 } = {}
 export function readLines(meta, relPath) {
   const abs = path.resolve(meta.root, relPath);
   if (!abs.startsWith(path.resolve(meta.root))) throw new Error('Path outside the repo');
-  return fs.readFileSync(abs, 'utf8').replace(/\r\n?/g, '\n').split('\n');
+  // a link inside the project can point anywhere on the computer: check where it really leads
+  const root = fs.realpathSync(meta.root), real = fs.realpathSync(abs);
+  if (real !== root && !real.startsWith(root + path.sep)) throw new Error('Path outside the repo');
+  return fs.readFileSync(real, 'utf8').replace(/\r\n?/g, '\n').split('\n');
 }
 
 // What changed in the repo since Unvibe scanned it. Never touches the learner's copy (no pull): for a downloaded

@@ -127,3 +127,36 @@ test('columns sit left to right even when nothing links them', () => {
   const r = pele.render(toMermaid({ screens: mk('screen', 3), endpoints: mk('endpoint', 3), tables: mk('table', 3), links: [] }).src, { links: false, images: false });
   assert.ok(r.width > r.height, `${r.width} x ${r.height}`);
 });
+
+test('the describe request never sends part ids, and redacts secrets in routes and file names', async () => {
+  const os = await import('node:os');
+  process.env.UNVIBE_HOME ||= fs.mkdtempSync(path.join(os.tmpdir(), 'uv-bp-'));
+  const { buildPrompt } = await import('../server/blueprint.js');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'uv-bp-repo-'));
+  fs.writeFileSync(path.join(root, 'api.js'), "app.get('/x', h);\n");
+  const tok = 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789';
+  const parts = { screens: [], endpoints: [{ id: `e:GET /hook/${tok}`, kind: 'endpoint', method: 'GET', route: `/hook/${tok}`, file: 'api.js', line: 1, lessons: [] }],
+    tables: [{ id: 't:notes', kind: 'table', name: 'notes', file: 'api.js', line: 1, columns: [], lessons: [] }], links: [{ from: `e:GET /hook/${tok}`, to: 't:notes' }] };
+  const { ids, prompt } = buildPrompt({ name: 'demo', root }, parts, null);
+  assert.ok(!prompt.includes(tok), 'no secret anywhere in the request');
+  assert.ok(!prompt.includes('t:notes') && prompt.includes('PART P1') && prompt.includes('connects to: P2'));
+  assert.equal(ids.get('P1'), `e:GET /hook/${tok}`, 'answers map back to the real part');
+});
+
+test('reading code never follows a link out of the project', async (t) => {
+  const os = await import('node:os');
+  const { readLines } = await import('../server/scan.js');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'uv-link-repo-'));
+  const outside = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'uv-link-out-')), 'secret.js');
+  fs.writeFileSync(outside, 'TOP SECRET');
+  fs.writeFileSync(path.join(root, 'ok.js'), 'fine');
+  try { fs.symlinkSync(outside, path.join(root, 'api.js')); } catch { t.skip('this computer does not allow links'); return; }
+  assert.deepEqual(readLines({ root }, 'ok.js'), ['fine']);
+  assert.throws(() => readLines({ root }, 'api.js'), /outside/);
+});
+
+test('a malformed AI answer is treated as unusable, so the next AI gets a turn', async () => {
+  const { usableAnswer } = await import('../server/blueprint.js');
+  assert.equal(usableAnswer({ summary: 'ok', parts: [{ id: 'P1', what: 'Shows notes.' }] }), true);
+  for (const bad of [null, {}, { summary: 'x' }, { summary: 'x', parts: [null] }, { summary: 'x', parts: [{ id: 1, what: 'y' }] }, { summary: 'x', parts: [{ id: 'P1' }] }]) assert.equal(usableAnswer(bad), false, JSON.stringify(bad));
+});

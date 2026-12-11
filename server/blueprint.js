@@ -37,8 +37,10 @@ const label = (x) => (x.kind === 'endpoint' ? `${x.method} ${x.route}` : x.kind 
 
 export function buildPrompt(meta, parts, analysis) {
   const all = [...parts.screens, ...parts.endpoints, ...parts.tables].slice(0, MAX_PARTS);
-  const ids = new Set(all.map((x) => x.id));
-  const conn = (x) => parts.links.filter((l) => l.from === x.id || l.to === x.id).map((l) => (l.from === x.id ? l.to : l.from)).filter((n) => ids.has(n));
+  // The AI sees short ids (P1, P2…), never the part ids, which are built from routes and file names and could hold a secret.
+  const ids = new Map(all.map((x, i) => ['P' + (i + 1), x.id]));
+  const pidOf = new Map([...ids].map(([k, v]) => [v, k]));
+  const conn = (x) => parts.links.filter((l) => l.from === x.id || l.to === x.id).map((l) => (l.from === x.id ? l.to : l.from)).filter((n) => pidOf.has(n)).map((n) => pidOf.get(n));
   const lines = new Map();
   let used = 0;
   const blocks = all.map((x) => {
@@ -51,9 +53,10 @@ export function buildPrompt(meta, parts, analysis) {
         used += code.length;
       } catch { /* file gone since the scan: describe it from its name */ }
     }
-    return `PART ${x.id}: ${label(x)} (${x.file}${x.line > 1 ? ':' + x.line : ''})${x.columns?.length ? ` columns: ${x.columns.slice(0, 20).join(', ')}` : ''}${conn(x).length ? `\nconnects to: ${conn(x).join(', ')}` : ''}${code ? `\n<repo_file path="${x.file}">\n${code}\n</repo_file>` : ''}`;
+    const where = redact(`${x.file}${x.line > 1 ? ':' + x.line : ''}`);
+    return `PART ${pidOf.get(x.id)}: ${redact(label(x))} (${where})${x.columns?.length ? ` columns: ${redact(x.columns.slice(0, 20).join(', '))}` : ''}${conn(x).length ? `\nconnects to: ${conn(x).join(', ')}` : ''}${code ? `\n<repo_file path="${redact(x.file)}">\n${code}\n</repo_file>` : ''}`;
   });
-  return { ids, prompt: `App: ${meta.name}${analysis?.summary ? '\nWhat the earlier analysis said: ' + redact(analysis.summary).slice(0, 600) : ''}\n\n${blocks.join('\n\n')}` };
+  return { ids, prompt: `App: ${redact(meta.name)}${analysis?.summary ? '\nWhat the earlier analysis said: ' + redact(analysis.summary).slice(0, 600) : ''}\n\n${blocks.join('\n\n')}` };
 }
 
 export function estimate(id, parts, order) {
@@ -69,6 +72,8 @@ export function estimate(id, parts, order) {
   return { provider, name: A.WHO[provider], model: pl.model || null, parts: Math.min(total, MAX_PARTS), estimate: freeai.isFree(provider) ? freeai.freeEstimate(provider, 1) : usage.estimate(provider, calls) };
 }
 
+export const usableAnswer = (d) => typeof d?.summary === 'string' && Array.isArray(d.parts) && d.parts.every((p) => p && typeof p.id === 'string' && typeof p.what === 'string');
+
 export function start(id, parts, order) {
   const meta = A.loadMeta(id);
   if (!meta) throw Object.assign(new Error('No such project'), { status: 404 });
@@ -76,12 +81,13 @@ export function start(id, parts, order) {
   const { ids, prompt } = buildPrompt(meta, parts, A.loadAnalysis(id));
   if (!ids.size) throw Object.assign(new Error('There are no parts to describe yet.'), { status: 409 });
   return A.aiJob({
-    kind: 'blueprint', id, tier: TIER, label: 'Describing each part of your app', prompt, system: SYSTEM(meta.name), schema: SCHEMA, order,
+    kind: 'blueprint', id, tier: TIER, label: 'Describing each part of your app', prompt, system: SYSTEM(redact(meta.name)), schema: SCHEMA, order,
     outTokens: 300 + ids.size * 45,
-    check: (d) => typeof d.summary === 'string' && Array.isArray(d.parts),
+    // a malformed answer (e.g. parts: [null]) counts as unusable, so the next AI in line gets a turn
+    check: usableAnswer,
     onData: (d, info) => {
       const out = { scannedAt: meta.scannedAt, summary: redact(String(d.summary || '')).slice(0, 400), parts: {}, by: { provider: info.provider, model: info.model }, createdAt: new Date().toISOString() };
-      for (const p of d.parts) if (ids.has(p.id) && p.what) out.parts[p.id] = redact(String(p.what)).replace(/\s+/g, ' ').trim().slice(0, 240);
+      for (const p of d.parts) if (ids.has(p.id) && p.what) out.parts[ids.get(p.id)] = redact(String(p.what)).replace(/\s+/g, ' ').trim().slice(0, 240);
       writeJSON(file(id), out);
       return out;
     },
