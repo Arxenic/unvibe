@@ -78,6 +78,8 @@ h2{font-size:26px;letter-spacing:-.015em;margin:0 0 8px;font-weight:600}
 .faq p{margin:0;color:var(--mute);font-size:14.5px}
 .install-help{border:1px solid var(--line2);border-radius:10px;padding:22px 24px;background:var(--panel);display:none}
 .install-help.on{display:block}
+.install-help #win + #mac,.install-help #mac + #win{margin-top:26px;padding-top:22px;border-top:1px solid var(--line)}
+.install-help h2{margin:0}
 .install-help ol{margin:10px 0 0;padding-left:20px;color:var(--mute)}
 .install-help li{margin:6px 0}
 .install-help b{color:var(--ink)}
@@ -105,16 +107,18 @@ footer{margin-top:80px;padding:26px 0 40px;border-top:1px solid var(--line);colo
     <div class="get" id="get">
       <a class="btn pri" id="dl" href="/download">Download Unvibe for Windows</a>
       <div class="small" id="osnote">Free. Windows 10 or 11. About 1 minute to set up. No admin rights needed.</div>
+      <div class="small" id="otheros">On a Mac? <a href="#mac" style="color:var(--acc)">Get the Mac version</a></div>
       <div class="row">
         <a class="btn" href="unvibe://open" id="open">Open Unvibe</a>
         <a class="btn" href="#install">Install help</a>
       </div>
-      <div class="small">“Open Unvibe” works once it’s installed. You can also use the Unvibe icon on your desktop.</div>
+      <div class="small" id="opennote">“Open Unvibe” works once it’s installed. You can also use the Unvibe icon on your desktop.</div>
     </div>
   </div>
 
   <div class="install-help" id="install">
-    <h2 style="font-size:19px">After you click Download</h2>
+   <div id="win">
+    <h2 style="font-size:19px">On Windows: after you click Download</h2>
     <ol>
       <li>Open the file <b>Unvibe-Setup.cmd</b> from your downloads (click it in the browser’s download bar).</li>
       <li>If your browser asks, choose <b>Keep</b>. If Windows shows <b>“Windows protected your PC”</b>, click <b>More info</b>, then <b>Run anyway</b>. This appears for new apps that aren’t signed yet.</li>
@@ -122,9 +126,21 @@ footer{margin-top:80px;padding:26px 0 40px;border-top:1px solid var(--line);colo
       <li>Next time, double-click the <b>Unvibe</b> icon on your desktop, or press <b>Open Unvibe</b> on this page.</li>
     </ol>
     <p style="color:var(--dim);font-size:14px;margin:14px 0 4px">Prefer not to run a downloaded file? Open <b style="color:var(--mute)">PowerShell</b> and paste this instead:</p>
-    <div class="cmd"><code id="ps">irm unvibeapp.vercel.app/install | iex</code><button data-copy="ps">Copy</button></div>
-    <p style="color:var(--dim);font-size:14px;margin:14px 0 4px">On a Mac or Linux (early, not tested yet): install <a href="https://nodejs.org">Node.js</a>, then run:</p>
-    <div class="cmd"><code id="npx">npx github:Arxenic/unvibe</code><button data-copy="npx">Copy</button></div>
+    <div class="cmd"><code id="ps">irm unvibeapp.vercel.app/install | iex</code><button type="button" data-copy="ps" aria-label="Copy the PowerShell install line">Copy</button></div>
+   </div>
+   <div id="mac">
+    <h2 style="font-size:19px">On a Mac</h2>
+    <ol>
+      <li>Open <b>Terminal</b>: press <b>Cmd&nbsp;+&nbsp;Space</b>, type <b>Terminal</b> and press <b>Return</b>.</li>
+      <li>Copy this line, paste it into Terminal with <b>Cmd&nbsp;+&nbsp;V</b> and press <b>Return</b>:
+        <div class="cmd"><code id="sh">curl -fsSL https://unvibeapp.vercel.app/install.sh | bash</code><button type="button" data-copy="sh" aria-label="Copy the Mac install line">Copy</button></div></li>
+      <li>It takes about a minute. Unvibe then opens in your browser by itself. No password and no security warning.</li>
+      <li>Next time, press <b>Cmd&nbsp;+&nbsp;Space</b> and type <b>Unvibe</b>, open it from Launchpad, or press <b>Open Unvibe</b> on this page. To keep it in the Dock, drag it there from Applications.</li>
+    </ol>
+    <p style="color:var(--dim);font-size:14px;margin:14px 0 4px">Works on macOS 11 or newer, Apple silicon and Intel. To update, paste the same line again; your projects are kept.</p>
+   </div>
+   <p style="color:var(--dim);font-size:14px;margin:18px 0 4px">On Linux (not tested yet): install <a href="https://nodejs.org">Node.js</a> 20 or newer, then run:</p>
+   <div class="cmd"><code id="npx">npx github:Arxenic/unvibe</code><button type="button" data-copy="npx" aria-label="Copy the Linux command">Copy</button></div>
   </div>
 
   <div class="shot"><img src="assets/workbench.png" alt="The Unvibe workbench: your real code shown faintly, typed over line by line, with an explanation of each part on the right" width="1280" height="740"></div>
@@ -173,7 +189,7 @@ footer{margin-top:80px;padding:26px 0 40px;border-top:1px solid var(--line);colo
       <div><h3>Is it really free?</h3><p>Yes. Unvibe is free. The AI is either free (see above) or a subscription you already have.</p></div>
       <div><h3>Does my code leave my computer?</h3><p>Unvibe runs on your computer. Only the parts it explains are sent to the AI you choose. With Ollama or LM Studio, nothing leaves your computer.</p></div>
       <div><h3>Which apps does it understand?</h3><p>Any stack: Next.js, React, Laravel, Django, Astro, Express, plain HTML and more. The AI reads your project and decides what to teach.</p></div>
-      <div><h3>How do I remove it?</h3><p>Windows Settings → Apps → Installed apps → Unvibe → Uninstall.</p></div>
+      <div><h3>How do I remove it?</h3><p>Windows: Settings → Apps → Installed apps → Unvibe → Uninstall. Mac: paste <code style="font:13px var(--mono)">curl -fsSL https://unvibeapp.vercel.app/install.sh | bash -s -- --uninstall</code> into Terminal. Your projects stay in the <code style="font:13px var(--mono)">.unvibe</code> folder in your home folder until you delete it.</p></div>
     </div>
   </section>
 
@@ -185,17 +201,32 @@ footer{margin-top:80px;padding:26px 0 40px;border-top:1px solid var(--line);colo
   <footer><span>Unvibe · free and open</span><span><a href="https://github.com/Arxenic/unvibe">Source on GitHub</a></span></footer>
 </div>
 <script>
-const isWin = /Windows/i.test(navigator.userAgent);
-if (!isWin) {
-  document.getElementById('dl').textContent = 'Get Unvibe';
-  document.getElementById('dl').removeAttribute('download');
-  document.getElementById('dl').href = '#install';
-  document.getElementById('osnote').textContent = 'The one-click installer is for Windows. On a Mac or Linux, see the steps below.';
-  document.getElementById('install').classList.add('on');
+const ua = navigator.userAgent;
+const isWin = /Windows/i.test(ua);
+// iPads also say "Macintosh"; a touch screen tells them apart. Unvibe needs a Mac, Windows or Linux computer.
+const isMac = /Macintosh|Mac OS X/i.test(ua) && !(navigator.maxTouchPoints > 1);
+const $ = (id) => document.getElementById(id);
+if (isMac) {
+  $('dl').textContent = 'Get Unvibe for Mac';
+  $('dl').href = '#mac';
+  $('osnote').textContent = 'Free. macOS 11 or newer. One line in Terminal, about 1 minute. No admin rights needed.';
+  $('opennote').textContent = '“Open Unvibe” works once it’s installed. You can also open it from Spotlight or Launchpad.';
+  $('otheros').innerHTML = 'On Windows? <a href="/download" style="color:var(--acc)">Download for Windows</a>';
+  $('install').prepend($('mac'));   // Mac steps first; Windows steps stay below for anyone who needs them
+  $('install').classList.add('on');
+} else if (!isWin) {
+  // Not sure which computer this is (Linux, or a browser that hides it): don't guess, offer both.
+  $('dl').textContent = 'Download for Windows';
+  $('osnote').textContent = 'Free. Windows 10 or 11, or macOS 11 or newer. About 1 minute to set up. No admin rights needed.';
+  $('otheros').innerHTML = '<a href="#mac" style="color:var(--acc)">Get the Mac version</a> · <a href="#install" style="color:var(--acc)">Linux</a>';
+  $('install').classList.add('on');
 }
-document.querySelectorAll('[href="#install"]').forEach((a) => a.addEventListener('click', () => document.getElementById('install').classList.add('on')));
+// Links to the install steps (some are added above) open them first, so the jump lands on visible text.
+document.addEventListener('click', (e) => { if (e.target.closest('a[href="#install"], a[href="#mac"]')) $('install').classList.add('on'); });
 document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => {
-  navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent).then(() => { b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1500); });
+  const done = (t) => { b.textContent = t; clearTimeout(b._t); b._t = setTimeout(() => (b.textContent = 'Copy'), 1500); };
+  // No clipboard access (old browser, plain http) lands in the same failure message instead of doing nothing.
+  Promise.resolve().then(() => navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent)).then(() => done('Copied'), () => done('Select and copy it'));
 }));
 // live star count from GitHub (cached for an hour so visitors don't hit GitHub's rate limit)
 (async () => {

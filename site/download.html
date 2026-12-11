@@ -113,7 +113,9 @@ footer{margin-top:80px;padding:26px 0 40px;border-top:1px solid var(--line);colo
   </div>
 </div>
 <script>
-setTimeout(() => document.getElementById('again').click(), 600);
+// This page downloads the Windows setup. On a Mac, send people to the Mac steps instead of a file they can't use.
+if (/Macintosh|Mac OS X/i.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1)) location.replace('/#mac');
+else setTimeout(() => document.getElementById('again').click(), 600);
 document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => {
   navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent).then(() => { b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1500); });
 }));
