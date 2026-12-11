@@ -3,6 +3,7 @@
 // finds the addresses they listen on, and keeps their output. Everything Unvibe downloads
 // (npm/pip caches, Python venvs, Composer) goes in Unvibe's data folder.
 import { spawn, execFileSync, spawnSync } from 'node:child_process';
+import { npmCli as npmCliPath, blockedByMacShim } from './platform.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -41,14 +42,15 @@ function which(cmd) {
   } catch { return null; }
 }
 const npmCli = () => {
-  const c = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
-  return fs.existsSync(c) ? { cmd: process.execPath, pre: [c] } : { cmd: IS_WIN ? 'npm.cmd' : 'npm', pre: [], shell: IS_WIN };
+  const c = npmCliPath(); // the npm that ships with the Node running Unvibe (its place differs on Windows and macOS)
+  return c ? { cmd: process.execPath, pre: [c] } : { cmd: IS_WIN ? 'npm.cmd' : 'npm', pre: [], shell: IS_WIN };
 };
 let pyCache;
 function findPython() {
   if (pyCache !== undefined) return pyCache;
   const tries = IS_WIN ? [['py', ['-3']], ['python', []], ['python3', []]] : [['python3', []], ['python', []]];
   for (const [cmd, pre] of tries) {
+    if (blockedByMacShim(cmd)) continue; // Apple's stand-in would open an "install developer tools" window
     try {
       const r = spawnSync(cmd, [...pre, '-c', 'import sys,venv;print(sys.version_info[0]*100+sys.version_info[1])'], { encoding: 'utf8', windowsHide: true, timeout: 15000 });
       if (r.status === 0 && +r.stdout.trim() >= 308) return (pyCache = { cmd, pre, version: (+r.stdout.trim() / 100).toFixed(2) });

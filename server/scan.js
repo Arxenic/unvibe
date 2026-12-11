@@ -1,6 +1,7 @@
 // Repo inventory without AI: files, languages, manifests, and a short outline of each file.
 // This is free and fast, and it's what the usage estimate is based on.
 import { execFileSync } from 'node:child_process';
+import { blockedByMacShim } from './platform.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -82,6 +83,8 @@ function gitError(e, url) {
 let gitOk = null;
 function gitAvailable() {
   if (gitOk !== null) return gitOk;
+  // On a Mac without the developer tools, /usr/bin/git only opens an install window: count that as no Git (the .zip path works).
+  if (blockedByMacShim('git')) return (gitOk = false);
   try { execFileSync('git', ['--version'], { stdio: 'ignore', timeout: 10_000, windowsHide: true }); gitOk = true; } catch { gitOk = false; }
   return gitOk;
 }

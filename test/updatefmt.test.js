@@ -66,5 +66,7 @@ test('howTo gives the right steps for each way of installing', () => {
   assert.equal(howTo('git').command, 'git pull');
   assert.match(howTo('installer', 'win32').text, /Unvibe-Setup/);
   assert.equal(howTo('installer', 'darwin').command, null);
+  assert.match(howTo('installer', 'darwin').text, /Terminal/);        // the Mac installer: paste the line again
+  assert.match(howTo('installer', 'linux').text, /Download the newest/);
   assert.ok(isSha(sha(5)) && !isSha('abc'));
 });

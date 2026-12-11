@@ -1,0 +1,69 @@
+# Runs the tests on Windows, macOS and Linux, then installs Unvibe with the real installers on a fresh
+# Windows and a fresh Mac, starts it the way the desktop icon does, and uninstalls it. Free for public repos.
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: { group: 'tests-${{ github.ref }}', cancel-in-progress: true }
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+        node: [20, 22]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ matrix.node }}' }
+      - run: npm test
+
+  install-mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install with site/install.sh (private Node download, this commit as the app)
+        run: |
+          git archive --format=tar.gz --prefix=unvibe-ci/ -o "$RUNNER_TEMP/app.tar.gz" HEAD
+          UNVIBE_SOURCE="$RUNNER_TEMP/app.tar.gz" UNVIBE_NODE=portable UNVIBE_NO_LAUNCH=1 bash site/install.sh
+      - name: Start it the way Finder does (bare PATH) and wait for it to answer
+        run: |
+          env -i HOME="$HOME" USER="$USER" PATH=/usr/bin:/bin:/usr/sbin:/sbin "$HOME/Applications/Unvibe.app/Contents/MacOS/Unvibe"
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:4317/api/ping && exit 0; sleep 1; done
+          cat "$HOME/.unvibe/unvibe.log"; exit 1
+      - name: Uninstall leaves nothing behind but the data folder
+        run: |
+          bash site/install.sh --uninstall
+          test ! -e "$HOME/Applications/Unvibe.app"
+          test ! -e "$HOME/Library/Application Support/Unvibe"
+          ! curl -fs -m 2 http://127.0.0.1:4317/api/ping
+
+  install-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install with site/install.ps1 (private Node download, this commit as the app)
+        shell: pwsh
+        run: |
+          git archive --format=zip --prefix=unvibe-ci/ -o "$env:RUNNER_TEMP\app.zip" HEAD
+          $env:UNVIBE_SOURCE = "$env:RUNNER_TEMP\app.zip"; $env:UNVIBE_NODE = 'portable'; $env:UNVIBE_NO_LAUNCH = '1'
+          & ./site/install.ps1
+      - name: Start it the way the desktop icon does and wait for it to answer
+        shell: pwsh
+        run: |
+          Start-Process wscript.exe -ArgumentList "`"$env:LOCALAPPDATA\Unvibe\Unvibe.vbs`""
+          foreach ($i in 1..30) { try { Invoke-RestMethod http://127.0.0.1:4317/api/ping; exit 0 } catch { Start-Sleep 1 } }
+          Get-Content "$env:LOCALAPPDATA\Unvibe\data\unvibe.log" -ErrorAction SilentlyContinue; exit 1
+      - name: Uninstall leaves nothing behind
+        shell: pwsh
+        run: |
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Unvibe\uninstall.ps1"
+          Start-Sleep 3
+          if (Test-Path "$env:LOCALAPPDATA\Unvibe") { throw 'install folder still there' }
+          if (Test-Path 'HKCU:\Software\Classes\unvibe') { throw 'unvibe:// handler still registered' }

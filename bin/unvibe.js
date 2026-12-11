@@ -8,6 +8,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { fixMacPath } from '../server/platform.js';
+
+// Opened from Finder, the Dock or a unvibe:// link, a Mac gives apps a bare PATH; borrow Terminal's so Claude,
+// ChatGPT, git and npm are found. (No-op on Windows and Linux.)
+fixMacPath();
 
 const arg = (n) => { const i = process.argv.indexOf(n); return i > -1 ? process.argv[i + 1] : null; };
 const port = Number(arg('--port')) || 4317;

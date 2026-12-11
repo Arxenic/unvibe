@@ -38,6 +38,7 @@ export function summarize(compare, recent, { max = 5 } = {}) {
 export function howTo(kind, platform = process.platform) {
   if (kind === 'git') return { text: 'Stop Unvibe, then update the folder you cloned it into and start it again.', command: 'git pull' };
   if (platform === 'win32') return { text: 'Open Unvibe-Setup again (or paste the install line from unvibeapp.vercel.app). It replaces the app and keeps your projects and settings.', command: null };
+  if (platform === 'darwin' && kind === 'installer') return { text: 'Open Terminal, paste the install line from unvibeapp.vercel.app and press Return. It replaces the app and keeps your projects and settings.', command: null };
   return { text: 'Download the newest Unvibe from its page and replace your copy. Your projects and settings are kept.', command: null };
 }
 
