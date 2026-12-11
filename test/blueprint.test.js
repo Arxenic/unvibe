@@ -121,3 +121,9 @@ test('the describe request redacts secrets, skips secret files and stays small',
   assert.ok(!prompt.includes('hunter2'), 'secret files are never read');
   assert.ok(prompt.length < 45000, `prompt stays small (${prompt.length})`);
 });
+
+test('columns sit left to right even when nothing links them', () => {
+  const mk = (k, n) => Array.from({ length: n }, (_, i) => ({ id: `${k}${i}`, kind: k, name: `${k} ${i}`, route: k === 'screen' ? '/' + i : '/api/' + i, method: 'GET', file: `f${i}.js`, line: 1, status: 'none', lessons: [], columns: [] }));
+  const r = pele.render(toMermaid({ screens: mk('screen', 3), endpoints: mk('endpoint', 3), tables: mk('table', 3), links: [] }).src, { links: false, images: false });
+  assert.ok(r.width > r.height, `${r.width} x ${r.height}`);
+});

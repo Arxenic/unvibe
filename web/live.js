@@ -256,7 +256,7 @@ export async function renderApp(c, query) {
   const saveBlob = (blob, name) => { const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
   const fileName = (ext) => `${p.meta.name.replace(/[^\w.-]+/g, '-')}-blueprint.${ext}`;
   async function download(kind) {
-    if (mode !== 'map') { setMode('map'); await drawMap(); }
+    if (!map) await drawMap();   // draws into the hidden board when you're on List; your view stays as it is
     const img = mapImage(); if (!img) { c.toast('The map isn’t ready yet.'); return; }
     if (kind === 'svg') return saveBlob(new Blob([img.text], { type: 'image/svg+xml' }), fileName('svg'));
     const scale = 2, url = URL.createObjectURL(new Blob([img.text], { type: 'image/svg+xml' }));

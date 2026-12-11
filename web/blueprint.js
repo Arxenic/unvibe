@@ -73,6 +73,9 @@ export function toMermaid(parts, { nextLessonId = null } = {}) {
     } else list.forEach((x) => emit(x, '    '));
     out.push('  end');
   });
+  // invisible links keep the columns left to right even when no line connects them
+  const present = COLUMNS.map((c, ci) => (parts[c.key]?.length ? `c${ci}` : null)).filter(Boolean);
+  if (present.length > 1) out.push(`  ${present.join(' ~~~ ')}`);
   const seen = new Set();
   for (const l of parts.links || []) {
     const a = nodeOf[l.from], b = nodeOf[l.to];
