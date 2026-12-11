@@ -62,3 +62,7 @@ Early. Working now: scan, analysis (Claude and ChatGPT), usage %, app map, learn
 Free-AI connectors are tested against a simulated provider server; real keys haven't been tried yet. Not yet: running your code, re-sync after new commits, an installer for Mac/Linux.
 
 Docs: `docs/VISION.md` (the idea and decisions), `docs/ARCHITECTURE.md` (how it works). The first clickable mock-up is in `concept/prototype.html`.
+
+## Thanks
+
+- [Marc Ocampo (@marcxxv)](https://github.com/marcxxv): highlighted explanations and the "what is this function for" card, Connect GitHub, Browse / find projects on this computer, and the update notice with one-click Update now.
