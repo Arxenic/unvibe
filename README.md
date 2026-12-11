@@ -79,4 +79,4 @@ Docs: `docs/VISION.md` (the idea and decisions), `docs/ARCHITECTURE.md` (how it 
 
 ## Thanks
 
-- [Marc Ocampo (@marcxxv)](https://github.com/marcxxv): highlighted explanations and the "what is this function for" card, Connect GitHub, Browse / find projects on this computer, and the update notice with one-click Update now.
+- [Marc Ocampo (@marcxxv)](https://github.com/marcxxv): highlighted explanations and the "what is this function for" card, Connect GitHub, Browse / find projects on this computer, the update notice with one-click Update now, and the Mac installer and Mac support.
