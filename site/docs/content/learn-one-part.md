@@ -1,6 +1,6 @@
 # Learn only one part
 
-Don't want to rebuild the whole app? On the learning path, press **Learn only one part** and pick what you care about:
+Don't want to rebuild the whole app? Open the **Learning path**. At the top, under **Learn only one part**, pick what you care about:
 
 - **Front end**, **Back end**, **API**, **Database** or **Login**;
 - **What changed**: what's new since you scanned, or since the newest commits;
