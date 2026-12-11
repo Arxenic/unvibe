@@ -1,10 +1,17 @@
-# Your app and Live
+# Blueprint and Live
 
-## Your app
+## Blueprint
 
-Every screen, API route and database table in your project, and how they connect: **screen → route → table**. Each part lights up as you finish the lessons that build it.
+The **Blueprint** tab is a map of your project: every screen, API route and database table, and the lines between them: **screen → route → table**. Each box lights up as you finish the lessons that build it.
 
-It is found by reading the code, so it's **free** and works before any AI analysis.
+The boxes and lines come from reading the code, so they're **free** and work before any AI analysis.
+
+- **Click a box** (or press Tab to reach it, then Enter) to open its details on the right: the file and line, what it connects to, and the lesson that rebuilds it, with a button to start or review that lesson. Everything it connects to lights up on the map.
+- **Map** or **List**: the list shows the same parts as three columns, with a filter for big projects. Unvibe remembers which one you picked.
+- **Describe each part** adds one plain sentence to every box and a short summary of the whole app. It's one AI call per scan, and Unvibe shows what it will cost before you press it. The descriptions are saved, so opening the Blueprint again costs nothing. If you scan the project again, the old ones are dropped and you can describe it again.
+- **Download SVG** or **Download PNG** saves the map as an image, for notes or to show someone.
+
+Big projects: when a column has more than 12 parts, they're grouped by folder so the map stays readable. Scroll the map to see all of it.
 
 ## Live
 

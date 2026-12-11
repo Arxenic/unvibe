@@ -21,6 +21,7 @@ import * as github from './github.js';
 import * as local from './local.js';
 import * as guide from './guide.js';
 import * as remodel from './remodel.js';
+import * as blueprint from './blueprint.js';
 import { updater, startBackground, restartSelf } from './update.js';
 
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
@@ -272,6 +273,15 @@ const metaOr404 = (id) => { const m = A.loadMeta(id); if (!m) throw httpErr(404,
 route('GET', '/api/projects/:id/parts', async (req, q, body, { id }) => {
   const { parts } = partsFor(id);
   return withStatus(parts, A.loadAnalysis(id), readJSON(path.join(A.projectDir(id), 'progress.json'), {}));
+});
+// Blueprint descriptions: one cached AI call per project (the map itself needs none)
+route('GET', '/api/projects/:id/blueprint', async (req, q, body, { id }) => { metaOr404(id); return { descriptions: blueprint.load(id) }; });
+async function blueprintOrder() { return router.byTier(await orderFor('lesson').catch(() => []), 'medium', 20000, loadSettings()); }
+route('POST', '/api/projects/:id/blueprint/estimate', async (req, q, body, { id }) => {
+  try { return blueprint.estimate(id, partsFor(id).parts, await blueprintOrder()); } catch (e) { throw httpErr(e.status || 500, e.message); }
+});
+route('POST', '/api/projects/:id/blueprint', async (req, q, body, { id }) => {
+  try { return blueprint.start(id, partsFor(id).parts, await blueprintOrder()); } catch (e) { throw httpErr(e.status || 500, e.message); }
 });
 route('GET', '/api/projects/:id/run', async (req, q, body, { id }) => {
   const meta = metaOr404(id);

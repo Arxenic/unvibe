@@ -1,4 +1,4 @@
-// "Your app" (every screen, API route and table, and how they connect, lit up as lessons get done)
+// "Blueprint" (the map of every screen, API route and table, and how they connect, lit up as lessons get done)
 // and "Live" (run the project: preview, try the API, look at the database, see its output).
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -10,12 +10,31 @@ export function stopLivePolling() { clearTimeout(timer); timer = null; }
 const STATUS_TXT = { built: 'Built', started: 'In progress', todo: 'Not built yet', none: 'Not in your lessons' };
 const METHOD_CLS = (m) => ({ GET: 'm-get', POST: 'm-post', PUT: 'm-put', PATCH: 'm-put', DELETE: 'm-del' })[m] || 'm-any';
 
-// ======================= Your app =======================
+// ======================= Blueprint (Your app) =======================
+// The map of the app: screens -> API routes -> database, drawn by the vendored renderer (web/vendor/pele) from the
+// parts Unvibe reads in the code (free, no AI). One optional, cached AI call adds a plain sentence to every part.
+// "List" shows the same parts as three filterable columns.
+const MAP_STATUS_TXT = { done: 'Learned', next: 'Your next lesson', started: 'In progress', todo: 'Not learned yet', none: 'Not in your lessons' };
+let peleP = null;
+const loadPele = () => (peleP ||= Promise.all([import('./vendor/pele/core.js'), import('./vendor/pele/diagrams/flowchart.js')])
+  .then(([core, fc]) => { core.register(fc.default); return core; })
+  .catch((e) => { peleP = null; throw e; }));
+// Colours for the map, used on screen and inside downloaded images (so a saved image looks the same).
+const MAP_CSS = `svg.pele{--pele-bg:#141519;--pele-fg:#e8e5de;--pele-muted:#94918a;--pele-line:#4f5258;--pele-surface:#1a1b20;--pele-surface-alt:#16171b;--pele-border:#30333a;--pele-accent:#f0a541;--pele-radius:8px;--pele-font:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;--pele-font-mono:"JetBrains Mono",ui-monospace,Consolas,monospace}
+svg.pele .pele-node.done>:first-child{stroke:#8fc088;stroke-width:1.6}
+svg.pele .pele-node.next>:first-child{stroke:#f0a541;stroke-width:2.2}
+svg.pele .pele-node.started>:first-child{stroke:rgba(240,165,65,.55)}
+svg.pele .pele-node.none>:first-child{stroke-dasharray:4 3}
+svg.pele .bpdot{stroke:none}
+svg.pele .bpdot.done{fill:#8fc088} svg.pele .bpdot.next,svg.pele .bpdot.started{fill:#f0a541}
+svg.pele .bpdot.todo{fill:none;stroke:#94918a;stroke-width:1.3} svg.pele .bpdot.none{fill:none;stroke:#4f5258;stroke-width:1.3}`;
+
 export async function renderApp(c, query) {
   ctx = c; stopLivePolling();
   const p = c.project, id = p.meta.id;
   c.view.innerHTML = '<div class="empty">Reading your app…</div>';
-  const parts = await c.api('GET', `/api/projects/${id}/parts`);
+  const [parts, bp] = await Promise.all([c.api('GET', `/api/projects/${id}/parts`), c.api('GET', `/api/projects/${id}/blueprint`).catch(() => ({}))]);
+  let desc = bp.descriptions || null;
   const all = [...parts.screens, ...parts.endpoints, ...parts.tables];
   const byId = Object.fromEntries(all.map((x) => [x.id, x]));
   const neighbours = (pid) => parts.links.filter((l) => l.from === pid || l.to === pid).map((l) => (l.from === pid ? l.to : l.from));
@@ -26,7 +45,12 @@ export async function renderApp(c, query) {
     return set;
   };
   const lessonsById = Object.fromEntries((p.analysis?.lessons || []).map((l) => [l.id, l]));
+  const BP = await import('./blueprint.js');
+  const nextId = BP.nextLesson(p.analysis, p.progress);
   const pct = parts.progress.total ? Math.round(100 * parts.progress.built / parts.progress.total) : 0;
+  let mode = query.get('view') === 'list' ? 'list' : query.get('view') === 'map' ? 'map' : (localStorage.getItem('unvibe.blueprintView') || 'map');
+  if (!all.length) mode = 'list';
+
   const card = (x) => `<button class="pc st-${x.status}" data-id="${esc(x.id)}" title="${esc(x.file)}${x.line > 1 ? ':' + x.line : ''}">
       <i class="dot"></i>
       <span class="pn">${x.kind === 'endpoint' ? `<b class="mt ${METHOD_CLS(x.method)}">${esc(x.method)}</b><span class="mono">${esc(x.route)}</span>` : esc(x.name)}</span>
@@ -34,34 +58,87 @@ export async function renderApp(c, query) {
     </button>`;
   const col = (key, title, sub, list, empty) => `<section class="pcol" data-col="${key}"><h3>${title} <span class="sub">${sub}</span><span class="cnt">${list.filter((x) => x.status === 'built').length}/${list.length}</span></h3>
       <div class="plist">${list.length ? list.map(card).join('') : `<div class="sub pempty">${empty}</div>`}</div></section>`;
+  const summaryText = () => (desc?.summary ? esc(desc.summary) : esc(BP.plainSummary(parts, p.meta.name)));
   c.view.innerHTML = `<div class="appv">
     <div class="appmain">
       <div class="apphead">
-        <div><h2>Your app</h2><div class="sub">Every screen, API route and table in ${esc(p.meta.name)}, and how they connect. Parts light up as you finish their lessons.</div></div>
-        ${parts.progress.total ? `<div class="appprog"><div class="big">${parts.progress.built}<small> of ${parts.progress.total} parts built</small></div><div class="bar"><i class="add" style="width:${pct}%"></i></div></div>`
-          : `<div class="appprog"><div class="sub">${all.length} parts found. <a class="link" href="#/p/${id}/path">Plan your lessons</a> to track what you’ve built.</div></div>`}
+        <div><h2>Blueprint</h2><p class="bpsum" id="bpsum">${summaryText()}</p></div>
+        ${parts.progress.total ? `<div class="appprog"><div class="big">${parts.progress.built}<small> of ${parts.progress.total} parts learned</small></div><div class="bar"><i class="add" style="width:${pct}%"></i></div></div>`
+          : `<div class="appprog"><div class="sub">${all.length} parts found. <a class="link" href="#/p/${id}/path">Plan your lessons</a> to track what you’ve learned.</div></div>`}
         <a class="btn pri" href="#/p/${id}/live">Run it live</a>
       </div>
-      <div class="legend"><span><i class="dot st-built"></i>built</span><span><i class="dot st-started"></i>in progress</span><span><i class="dot st-todo"></i>not built yet</span><span><i class="dot st-none"></i>not in your lessons</span>
-        ${all.length > 24 ? '<input class="tin pfilter" id="pfilter" placeholder="Filter parts…">' : ''}</div>
-      <div class="pcols" id="pcols"><svg class="pwires" id="pwires"></svg>
+      <div class="bptools">
+        <div class="seg" role="group" aria-label="How to show the parts"><button data-mode="map" aria-pressed="${mode === 'map'}" class="${mode === 'map' ? 'on' : ''}">Map</button><button data-mode="list" aria-pressed="${mode === 'list'}" class="${mode === 'list' ? 'on' : ''}">List</button></div>
+        <span class="bpdesc" id="bpdesc"></span>
+        ${all.length > 24 ? '<input class="tin pfilter" id="pfilter" placeholder="Filter parts…" aria-label="Filter parts">' : ''}
+        <span class="bpdl" id="bpdl"><button class="btn sm" data-dl="svg">Download SVG</button><button class="btn sm" data-dl="png">Download PNG</button></span>
+      </div>
+      <div class="legend"><span><i class="dot st-built"></i>learned</span><span><i class="dot st-started"></i>your next lesson / in progress</span><span><i class="dot st-todo"></i>not learned yet</span><span><i class="dot st-none"></i>not in your lessons</span>
+        <span class="sub bpfree">Boxes and arrows are read from your code: free, no AI.</span></div>
+      <div class="bpboard" id="bpboard" ${mode === 'map' ? '' : 'hidden'}><div class="empty">Drawing the map…</div></div>
+      <div class="pcols" id="pcols" ${mode === 'list' ? '' : 'hidden'}><svg class="pwires" id="pwires"></svg>
         ${col('screens', 'Screens', 'what people see', parts.screens, 'No screens found.')}
         ${col('endpoints', 'API', 'what the server answers', parts.endpoints, 'No API routes. Screens get data straight from the database service (e.g. Supabase), or the site is static.')}
         ${col('tables', 'Database', 'what gets stored', parts.tables, 'No database found in the code.')}
       </div>
     </div>
-    <aside class="pdetail" id="pdetail"><div class="sub" style="padding:18px">Pick a part to see what it does, which lessons build it, and what it’s connected to.</div></aside>
+    <aside class="pdetail" id="pdetail"><div class="sub" style="padding:18px">Pick a part to see what it does, which lesson rebuilds it, and what it’s connected to.</div></aside>
   </div>`;
+  if (!document.getElementById('bpstyle')) document.head.append(Object.assign(document.createElement('style'), { id: 'bpstyle', textContent: MAP_CSS }));
 
-  let selected = null;
+  let selected = null, hover = null, map = null;   // map: { ids: {n0: partId}, nodeOf: {partId: n0} }
+
+  // ---------- the map ----------
+  async function drawMap() {
+    const board = $('#bpboard'); if (!board || map) return;
+    if (!all.length) { board.innerHTML = '<div class="empty">Unvibe couldn’t find screens, API routes or tables in this project’s code.</div>'; return; }
+    let pele;
+    try { pele = await loadPele(); } catch { board.innerHTML = '<div class="empty">The map couldn’t be drawn. Use <b>List</b> to see the same parts.</div>'; return; }
+    if (!board.isConnected) return;
+    const m = BP.toMermaid(parts, { nextLessonId: nextId });
+    let r;
+    try { r = pele.render(m.src, { links: false, images: false, padding: 20 }); }
+    catch { board.innerHTML = '<div class="empty">This project is too big to draw as a map. Use <b>List</b> to see its parts.</div>'; return; }
+    map = m;
+    board.innerHTML = r.svg;
+    const svg = $('svg', board);
+    svg.setAttribute('role', 'group'); svg.setAttribute('aria-label', `Map of ${p.meta.name}: screens, API routes and database tables, and how they connect`);
+    svg.style.maxWidth = 'none'; svg.style.width = r.width + 'px'; svg.style.height = r.height + 'px';
+    for (const g of $$('g.pele-node', svg)) {
+      const x = byId[m.ids[g.dataset.id]]; if (!x) continue;
+      const st = BP.mapStatus(x, nextId);
+      const shape = g.firstElementChild;
+      if (shape?.tagName === 'rect') {   // a progress dot in the corner of each box
+        const w = +shape.getAttribute('width'), h = +shape.getAttribute('height'), x0 = +shape.getAttribute('x'), y0 = +shape.getAttribute('y');
+        g.insertAdjacentHTML('beforeend', `<circle class="bpdot ${st}" cx="${x0 + w - 9}" cy="${y0 + 9}" r="3.6"/>`);
+        void h;
+      }
+      g.setAttribute('tabindex', '0'); g.setAttribute('role', 'button');
+      g.setAttribute('aria-label', `${BP.partLabel(x)}, ${{ screen: 'screen', endpoint: 'API route', table: 'database table' }[x.kind]}, ${MAP_STATUS_TXT[st].toLowerCase()}`);
+      const t = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+      t.textContent = desc?.parts?.[x.id] || `${x.file}${x.line > 1 ? ':' + x.line : ''}`;
+      g.prepend(t);
+    }
+    svg.addEventListener('click', (e) => { const g = e.target.closest('g.pele-node'); if (g && map.ids[g.dataset.id]) select(map.ids[g.dataset.id]); });
+    svg.addEventListener('keydown', (e) => {
+      const g = e.target.closest('g.pele-node'); if (!g) return;
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(map.ids[g.dataset.id]); }
+    });
+    svg.addEventListener('mouseover', (e) => { const g = e.target.closest('g.pele-node'); const n = g ? map.ids[g.dataset.id] : null; if (n !== hover) { hover = n; light(); } });
+    svg.addEventListener('mouseleave', () => { hover = null; light(); });
+    light();
+    if (selected) $(`g.pele-node[data-id="${map.nodeOf[selected]}"]`, board)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }
+
+  // ---------- lighting up what's connected (map and list) ----------
   const wires = () => {
-    const box = $('#pcols'), svg = $('#pwires'); if (!box) return;
+    const box = $('#pcols'), svg = $('#pwires'); if (!box || box.hidden) return;
     const focus = selected || hover;
     svg.setAttribute('width', box.scrollWidth); svg.setAttribute('height', box.scrollHeight);
     if (!focus) { svg.innerHTML = ''; return; }
     const br = box.getBoundingClientRect();
     const el = (pid) => $(`.pc[data-id="${CSS.escape(pid)}"]`, box);
-    const a = el(focus); if (!a) { svg.innerHTML = ''; return; }
+    if (!el(focus)) { svg.innerHTML = ''; return; }
     let out = '';
     const set = chain(focus);
     for (const l of parts.links) {
@@ -77,35 +154,50 @@ export async function renderApp(c, query) {
     }
     svg.innerHTML = out;
   };
-  let hover = null;
   const light = () => {
     const focus = selected || hover;
     const near = focus ? chain(focus) : new Set();
     $$('.pc').forEach((b) => { b.classList.toggle('lit', near.has(b.dataset.id)); b.classList.toggle('dim', !!focus && !near.has(b.dataset.id)); b.classList.toggle('sel', b.dataset.id === selected); });
+    if (map) {
+      const board = $('#bpboard');
+      $$('g.pele-node', board).forEach((g) => { const pid = map.ids[g.dataset.id]; g.classList.toggle('bp-lit', near.has(pid)); g.classList.toggle('bp-dim', !!focus && !near.has(pid)); g.classList.toggle('bp-sel', pid === selected); g.setAttribute('aria-pressed', String(pid === selected)); });
+      $$('[data-id^="L_"]', board).forEach((e) => {
+        const [, a, b] = e.dataset.id.split('_');
+        const on = !!focus && near.has(map.ids[a]) && near.has(map.ids[b]);
+        e.classList.toggle('bp-hot', on); e.classList.toggle('bp-dim', !!focus && !on);
+      });
+    }
     wires();
   };
+
+  // ---------- the side panel ----------
   const detail = (pid) => {
     const x = byId[pid]; if (!x) return;
     const ls = x.lessons.map((lid) => lessonsById[lid]).filter(Boolean);
     const conn = neighbours(pid).map((n) => byId[n]).filter(Boolean);
     const kindTxt = { screen: 'Screen', endpoint: 'API route', table: 'Database table' }[x.kind];
-    const action = x.kind === 'screen' && x.route != null ? `<a class="btn pri" href="#/p/${id}/live/app?route=${encodeURIComponent(x.route.replace(/:\w+/g, '1'))}">See it live</a>`
-      : x.kind === 'endpoint' ? (x.remote ? `<div class="sub">This runs on ${esc(x.remote)} after you deploy, not on your computer, so it can’t be tried here.</div>` : `<a class="btn pri" href="#/p/${id}/live/api?ep=${encodeURIComponent(x.id)}">Try it</a>`)
-      : x.kind === 'table' ? `<a class="btn pri" href="#/p/${id}/live/db?table=${encodeURIComponent(x.name)}">See its rows</a>` : '';
+    const st = BP.mapStatus(x, nextId);
+    const todo = ls.find((l) => !p.progress[l.id]?.done);
+    const lessonBtn = !ls.length ? '' : todo ? `<a class="btn pri" href="#/p/${id}/l/${todo.id}">${st === 'next' ? 'Start your next lesson' : 'Start this lesson'}</a>` : `<a class="btn" href="#/p/${id}/l/${ls[0].id}">Review the lesson</a>`;
+    const action = x.kind === 'screen' && x.route != null ? `<a class="btn" href="#/p/${id}/live/app?route=${encodeURIComponent(x.route.replace(/:\w+/g, '1'))}">See it live</a>`
+      : x.kind === 'endpoint' ? (x.remote ? `<div class="sub">This runs on ${esc(x.remote)} after you deploy, not on your computer, so it can’t be tried here.</div>` : `<a class="btn" href="#/p/${id}/live/api?ep=${encodeURIComponent(x.id)}">Try it</a>`)
+      : x.kind === 'table' ? `<a class="btn" href="#/p/${id}/live/db?table=${encodeURIComponent(x.name)}">See its rows</a>` : '';
+    const code = `${esc(x.file)}${x.line > 1 ? ':' + x.line : ''}`;
     $('#pdetail').innerHTML = `<div class="pd">
       <div class="k">${kindTxt}</div>
       <h3>${x.kind === 'endpoint' ? `<b class="mt ${METHOD_CLS(x.method)}">${esc(x.method)}</b> <span class="mono">${esc(x.route)}</span>` : esc(x.name)}</h3>
       ${x.kind === 'screen' && x.route ? `<div class="mono sub">${esc(x.route)}</div>` : ''}
-      <div class="pstat st-${x.status}"><i class="dot"></i>${STATUS_TXT[x.status]}</div>
-      <dl class="pfacts"><dt>Code</dt><dd class="mono">${esc(x.file)}${x.line > 1 ? ':' + x.line : ''}</dd>
+      <div class="pstat st-${x.status}"><i class="dot"></i>${MAP_STATUS_TXT[st]}</div>
+      ${desc?.parts?.[x.id] ? `<p class="pdesc">${esc(desc.parts[x.id])}</p>` : ''}
+      <dl class="pfacts"><dt>Code</dt><dd class="mono">${todo || ls[0] ? `<a class="link" href="#/p/${id}/l/${(todo || ls[0]).id}" title="Open the lesson that shows this code">${code}</a>` : code}</dd>
         ${x.handler ? `<dt>Handled in</dt><dd class="mono">${esc(x.handler.file)}:${x.handler.line}</dd>` : ''}
         <dt>Found by</dt><dd>${esc(x.via)}</dd>
         ${x.kind === 'table' && x.columns.length ? `<dt>Columns</dt><dd>${x.columns.map((cn) => `<span class="chip mono">${esc(cn)}</span>`).join('')}</dd>` : ''}
         ${x.kind === 'endpoint' && x.fields?.length ? `<dt>Sends</dt><dd>${x.fields.map((cn) => `<span class="chip mono">${esc(cn)}</span>`).join('')}</dd>` : ''}
       </dl>
-      <div style="margin:14px 0">${action}</div>
-      <div class="k" style="margin-bottom:6px">${ls.length ? 'Built in' : 'Lessons'}</div>
-      ${ls.length ? ls.map((l) => `<a class="plesson ${p.progress[l.id]?.done ? 'done' : ''}" href="#/p/${id}/l/${l.id}"><i>${p.progress[l.id]?.done ? '✓' : (/^C/.test(l.id) ? '$' : '') + l.id.slice(1)}</i><span>${esc(l.title)}</span></a>`).join('') : '<div class="sub">None of your lessons cover this file yet.</div>'}
+      <div class="inline" style="margin:14px 0">${lessonBtn}${action}</div>
+      <div class="k" style="margin-bottom:6px">${ls.length ? 'Rebuilt in' : 'Lessons'}</div>
+      ${ls.length ? ls.map((l) => `<a class="plesson ${p.progress[l.id]?.done ? 'done' : ''}" href="#/p/${id}/l/${l.id}"><i>${p.progress[l.id]?.done ? '✓' : (/^C/.test(l.id) ? '$' : '') + l.id.slice(1)}</i><span>${esc(l.title)}</span></a>`).join('') : `<div class="sub">None of your lessons cover this file yet.${p.analysis ? '' : ` <a class="link" href="#/p/${id}/path">Plan your lessons</a>`}</div>`}
       <div class="k" style="margin:16px 0 6px">Connected to</div>
       ${conn.length ? conn.map((n) => `<button class="pconn" data-go="${esc(n.id)}"><i class="dot st-${n.status}"></i>${n.kind === 'endpoint' ? `<b class="mt ${METHOD_CLS(n.method)}">${esc(n.method)}</b> <span class="mono">${esc(n.route)}</span>` : `${esc(n.name)} <span class="sub">${n.kind === 'table' ? 'table' : 'screen'}</span>`}</button>`).join('') : '<div class="sub">Nothing found. It may connect in ways Unvibe can’t see from the code.</div>'}
     </div>`;
@@ -113,15 +205,97 @@ export async function renderApp(c, query) {
   };
   const select = (pid, scroll) => {
     selected = pid; light(); detail(pid);
-    if (scroll) $(`.pc[data-id="${CSS.escape(pid)}"]`)?.scrollIntoView({ block: 'nearest' });
+    if (!scroll) return;
+    if (mode === 'list') $(`.pc[data-id="${CSS.escape(pid)}"]`)?.scrollIntoView({ block: 'nearest' });
+    else if (map) { const g = $(`g.pele-node[data-id="${map.nodeOf[pid]}"]`); g?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); g?.focus?.({ preventScroll: true }); }
   };
+
+  // ---------- descriptions: one cached AI call ----------
+  const fmtCost = (e) => { const x = e.estimate || {}; return `${esc(e.name || e.provider)}${e.model ? ' ' + esc(e.model) : ''} · ${x.free ? (x.daily ? `≈ ${Math.round(x.daily.jobPct * 10) / 10}% of today’s free requests` : 'free') : `≈ ${x.weekly}% of your weekly limit`}`; };
+  async function descBar() {
+    const el = $('#bpdesc'); if (!el) return;
+    if (desc) { el.innerHTML = `<span class="sub">Descriptions by ${esc(desc.by?.provider ? (desc.by.provider === 'claude' ? 'Claude' : desc.by.provider === 'codex' ? 'ChatGPT' : desc.by.provider) : 'AI')}, saved for this scan.</span>`; return; }
+    if (!all.length) { el.innerHTML = ''; return; }
+    el.innerHTML = '<button class="btn sm" id="bpDescribe">Describe each part</button> <span class="sub" id="bpCost">Checking the cost…</span>';
+    $('#bpDescribe').onclick = describe;
+    try {
+      const e = await c.api('POST', `/api/projects/${id}/blueprint/estimate`, {});
+      const out = $('#bpCost'); if (!out) return;
+      out.innerHTML = e.nothing ? esc(e.nothing) : e.none ? 'No AI connected. <a class="link" href="#/settings">Set one up</a>' : `One AI call for ${e.parts} parts · ${fmtCost(e)}`;
+      if (e.none || e.nothing) $('#bpDescribe').disabled = true;
+    } catch (er) { if ($('#bpCost')) $('#bpCost').textContent = er.message; }
+  }
+  async function describe() {
+    const b = $('#bpDescribe'); if (!b) return;
+    b.disabled = true; b.textContent = 'Describing your app…';
+    try {
+      const r = await c.api('POST', `/api/projects/${id}/blueprint`, {});
+      let j; for (;;) { j = await c.api('GET', `/api/jobs/${r.job.id}`); if (j.status !== 'running') break; await new Promise((ok) => setTimeout(ok, 1200)); }
+      if (j.status !== 'done') throw new Error(j.error || 'Couldn’t describe the parts.');
+      desc = j.result;
+      if (!$('#bpsum')) return;
+      $('#bpsum').innerHTML = summaryText();
+      descBar();
+      if (map) $$('g.pele-node', $('#bpboard')).forEach((g) => { const t = $('title', g), pid = map.ids[g.dataset.id]; if (t && desc.parts[pid]) t.textContent = desc.parts[pid]; });
+      if (selected) detail(selected);
+    } catch (e) { c.toast(e.message); if (b.isConnected) { b.disabled = false; b.textContent = 'Describe each part'; } }
+  }
+
+  // ---------- download the map as an image ----------
+  function mapImage() {
+    const svg = $('#bpboard svg'); if (!svg) return null;
+    const clone = svg.cloneNode(true);
+    clone.querySelectorAll('.bp-lit,.bp-dim,.bp-sel,.bp-hot').forEach((n) => n.classList.remove('bp-lit', 'bp-dim', 'bp-sel', 'bp-hot'));
+    clone.querySelectorAll('[tabindex],[role],[aria-label],[aria-pressed]').forEach((n) => ['tabindex', 'role', 'aria-label', 'aria-pressed'].forEach((a) => n.removeAttribute(a)));
+    const w = Math.ceil(parseFloat(svg.style.width)), h = Math.ceil(parseFloat(svg.style.height));
+    clone.setAttribute('width', w); clone.setAttribute('height', h); clone.removeAttribute('style');
+    clone.setAttribute('style', svg.getAttribute('style').replace(/max-width:[^;]+;?|width:[^;]+;?|height:[^;]+;?/g, ''));
+    clone.insertAdjacentHTML('afterbegin', `<style>${MAP_CSS}</style><rect width="100%" height="100%" fill="#141519"/>`);
+    return { text: new XMLSerializer().serializeToString(clone), w, h };
+  }
+  const saveBlob = (blob, name) => { const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
+  const fileName = (ext) => `${p.meta.name.replace(/[^\w.-]+/g, '-')}-blueprint.${ext}`;
+  async function download(kind) {
+    if (mode !== 'map') { setMode('map'); await drawMap(); }
+    const img = mapImage(); if (!img) { c.toast('The map isn’t ready yet.'); return; }
+    if (kind === 'svg') return saveBlob(new Blob([img.text], { type: 'image/svg+xml' }), fileName('svg'));
+    const scale = 2, url = URL.createObjectURL(new Blob([img.text], { type: 'image/svg+xml' }));
+    try {
+      const im = new Image(); im.decoding = 'async'; im.src = url; await im.decode();
+      const cv = Object.assign(document.createElement('canvas'), { width: img.w * scale, height: img.h * scale });
+      const g = cv.getContext('2d'); g.scale(scale, scale); g.drawImage(im, 0, 0);
+      const blob = await new Promise((ok) => cv.toBlob(ok, 'image/png'));
+      if (!blob) throw new Error('too big');
+      saveBlob(blob, fileName('png'));
+    } catch { c.toast('Couldn’t make a PNG of a map this big. Download the SVG instead.'); }
+    finally { URL.revokeObjectURL(url); }
+  }
+
+  // ---------- wiring ----------
+  const setMode = (m) => {
+    mode = m; localStorage.setItem('unvibe.blueprintView', m);
+    $$('.bptools .seg button').forEach((b) => { const on = b.dataset.mode === m; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+    $('#bpboard').hidden = m !== 'map'; $('#pcols').hidden = m !== 'list';
+    if (m === 'map') drawMap(); else wires();
+    light();
+  };
+  $$('.bptools .seg button').forEach((b) => b.onclick = () => setMode(b.dataset.mode));
+  $$('[data-dl]').forEach((b) => b.onclick = () => download(b.dataset.dl));
+  if (!all.length) $('#bpdl').hidden = true;
   $('#pcols').addEventListener('click', (e) => { const b = e.target.closest('.pc'); if (b) select(b.dataset.id); });
   $('#pcols').addEventListener('mouseover', (e) => { const b = e.target.closest('.pc'); const n = b?.dataset.id || null; if (n !== hover) { hover = n; light(); } });
   $('#pcols').addEventListener('mouseleave', () => { hover = null; light(); });
   $$('.plist').forEach((l) => l.addEventListener('scroll', wires));
   window.onresize = wires;
   const f = $('#pfilter');
-  if (f) f.oninput = () => { const q = f.value.toLowerCase(); $$('.pc').forEach((b) => { const x = byId[b.dataset.id]; b.hidden = !!q && !`${x.name} ${x.file} ${x.route || ''}`.toLowerCase().includes(q); }); wires(); };
+  if (f) f.oninput = () => {
+    const q = f.value.toLowerCase(), hit = (x) => !q || `${x.name} ${x.file} ${x.route || ''} ${desc?.parts?.[x.id] || ''}`.toLowerCase().includes(q);
+    $$('.pc').forEach((b) => { b.hidden = !hit(byId[b.dataset.id]); });
+    if (map) $$('g.pele-node', $('#bpboard')).forEach((g) => g.classList.toggle('bp-out', !hit(byId[map.ids[g.dataset.id]] || {})));
+    wires();
+  };
+  descBar();
+  if (mode === 'map') await drawMap();
   // deep links: ?file=… (from a finished lesson) or ?part=…
   const want = query.get('part') || (query.get('file') && all.find((x) => x.file === query.get('file'))?.id);
   if (want && byId[want]) select(want, true);

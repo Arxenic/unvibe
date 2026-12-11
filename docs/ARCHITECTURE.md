@@ -89,7 +89,10 @@ Your computer
   - 11 lessons were explained in ~5 s across 3 AIs (Groq 3, NVIDIA 6, OpenRouter 2). Groq hit its limit once, then every worker skipped it.
   - Pinning, unticking, one-AI mode and keep-on-this-computer all changed the order as expected.
 
-## 4d. Your app + Live (`server/parts.js`, `server/runner.js`, `server/dbview.js`, `web/live.js`)
+## 4d. Blueprint + Live (`server/parts.js`, `server/blueprint.js`, `server/runner.js`, `server/dbview.js`, `web/live.js`, `web/blueprint.js`)
+
+- **Blueprint map:** `web/blueprint.js` turns the parts into flowchart text (three column groups, folder groups past 12 parts, generated ids `n0…` so names never reach the syntax, labels cleaned to a safe character set). `web/vendor/pele` draws it in the browser, loaded on first use. The List view is the old three-column view.
+- **Descriptions:** `server/blueprint.js` sends one AI request per scan (parts plus a short code snippet around each, secrets redacted, capped at 80 parts and 30,000 characters) through the usual job, cost estimate and safety stop. The answer is saved as `blueprint.json` in the project folder with the scan time, and ignored after a rescan.
 
 - **Parts** (no AI, so they're free and work before analysis). Found by reading the code:
   - **Screens:** Next.js app/pages, Astro, SvelteKit, Nuxt, React/Vue Router tables (resolving imports to page files), Inertia pages actually rendered by Laravel, Flask `render_template` routes, plain HTML, or a single-page app fallback.

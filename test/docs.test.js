@@ -57,13 +57,13 @@ test('install and uninstall lines are the same in the docs, on the website and i
 });
 
 test('the docs mention the settings and buttons by the names the app really uses', () => {
-  const app = fs.readFileSync(path.join(repo, 'web', 'app.js'), 'utf8') + fs.readFileSync(path.join(repo, 'web', 'index.html'), 'utf8');
+  const app = ['app.js', 'live.js', 'index.html'].map((f) => fs.readFileSync(path.join(repo, 'web', f), 'utf8')).join('\n');
   const all = files.map(md).join('\n');
   const named = [...all.matchAll(/\*\*([^*]+)\*\*/g)].map((m) => m[1]);
   // Labels the docs present as things to click or tick in the app. If one is renamed in the app, update the docs.
   const uiLabels = ['Update now', 'Not now', 'Update by hand instead', 'Tell me when a newer Unvibe is available', 'Keep my code on this computer',
     'Use them together', 'Use only the one I pick', 'Connect a free AI', 'Get lessons ready', 'Explain this part', 'Fill gaps', 'Recall', 'Checkpoint',
-    'Learn only one part', 'Make my path', 'Find it on this computer', 'Browse…', 'Check again', 'Check usage', 'Run anyway', 'Download model', 'Stop Unvibe', 'Analyze for free', 'Analyze with', 'Pick from your GitHub', 'Check usage'];
+    'Learn only one part', 'Make my path', 'Find it on this computer', 'Browse…', 'Check again', 'Check usage', 'Run anyway', 'Download model', 'Stop Unvibe', 'Analyze for free', 'Analyze with', 'Pick from your GitHub', 'Blueprint', 'Map', 'List', 'Describe each part', 'Download SVG', 'Download PNG'];
   for (const l of uiLabels) {
     assert.ok(app.includes(l), `the app no longer says "${l}"; update the docs that mention it`);
   }

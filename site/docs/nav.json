@@ -10,7 +10,7 @@
     { "title": "Learn", "pages": [
       { "p": "lessons", "title": "How a lesson works" },
       { "p": "learn-one-part", "title": "Learn only one part" },
-      { "p": "your-app", "title": "Your app and Live" },
+      { "p": "your-app", "title": "Blueprint and Live" },
       { "p": "cost", "title": "What it costs" }
     ] },
     { "title": "Keep it running", "pages": [

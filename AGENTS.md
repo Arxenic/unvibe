@@ -6,6 +6,7 @@ Codex and other agents all read the same rules. The design itself is in `docs/AR
 ## Basics
 
 - Node 20+, ES modules, **no npm dependencies**. Use what Node ships.
+- One exception, in the browser only: `web/vendor/pele` (the map renderer for the Blueprint, MIT, copied unchanged from the `pele` npm package). It's loaded only when the Blueprint opens and makes no network calls. Update it by hand as `web/vendor/pele/README.md` says; never edit the files in place. Don't add others without asking.
 - The server listens on `127.0.0.1` only. Every `/api` call needs the per-launch token, and the Host header is checked. Keep it that way.
 - User data lives in the data folder (`--home`, `UNVIBE_HOME`, default `~/.unvibe`). It must never be inside the app folder, because **Update now** replaces the app folder.
 - Run `npm test` before every commit. Tests are listed **one by one** in `package.json` `scripts.test`. A new test file that isn't added there never runs.

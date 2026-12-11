@@ -415,6 +415,31 @@ svg.wires path.now{stroke:var(--acc);stroke-width:2;stroke-dasharray:5 4;animati
 .pconn{display:flex;gap:8px;align-items:center;width:100%;text-align:left;padding:5px 0;font-size:12.5px}
 .pconn:hover{color:var(--acc)}
 
+/* ---------- Blueprint map ---------- */
+.appmain{grid-template-rows:auto auto auto 1fr}
+.bpsum{margin:2px 0 0;color:var(--mute);max-width:760px;line-height:1.5}
+.bptools{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.bptools .pfilter{margin:0}
+.bpdesc{display:flex;gap:8px;align-items:center;font-size:12.5px;min-width:0}
+.bpdl{display:flex;gap:6px;margin-left:auto}
+.bpfree{margin-left:auto;font-size:11.5px}
+.bpboard{position:relative;min-height:0;overflow:auto;border:1px solid var(--line);border-radius:10px;margin-bottom:14px;
+  background:radial-gradient(circle at 1px 1px,#1d1f24 1px,transparent 0) 0 0/18px 18px,var(--panel)}
+.bpboard[hidden],.pcols[hidden]{display:none}
+.bpboard>svg{display:block;margin:0 auto}
+.bpboard .pele-node{cursor:pointer;outline:none}
+.bpboard .pele-node>:first-child{transition:stroke .15s,opacity .15s}
+.bpboard .pele-node:hover>:first-child{stroke:var(--dim)}
+.bpboard .pele-node:focus-visible>:first-child{stroke:var(--acc);stroke-width:2.6}
+.bpboard .pele-node.bp-sel>:first-child{stroke:var(--acc);stroke-width:2.6;fill:#231d12}
+.bpboard .pele-node.bp-lit>:first-child{stroke:var(--acc-line)}
+.bpboard .bp-dim{opacity:.28}
+.bpboard .bp-out{opacity:.15}
+.bpboard .bp-hot path,.bpboard path.bp-hot{stroke:var(--acc)!important;stroke-width:2!important}
+.bpboard .pele-node,.bpboard [data-id^="L_"]{transition:opacity .15s}
+.pdesc{color:var(--ink);margin:10px 0 4px;line-height:1.55}
+@media (prefers-reduced-motion:reduce){.bpboard .pele-node>:first-child,.bpboard .pele-node,.bpboard [data-id^="L_"]{transition:none}}
+
 /* ---------- Live ---------- */
 .live{display:grid;grid-template-rows:auto auto 1fr;min-height:0;overflow:hidden}
 .lhead{display:flex;gap:14px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}

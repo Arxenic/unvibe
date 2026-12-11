@@ -8,7 +8,7 @@ It runs on your computer as a small web app at `http://127.0.0.1:4317`. Your cod
 
 - **Learn your whole app**, lesson by lesson, typing each part yourself (paste is off on purpose: typing is how it sticks).
 - **Learn only one part**: the front end, the API, the login, or just what changed since last time. See [Learn only one part](?p=learn-one-part).
-- **See how it fits together**: every screen, API route and database table, and how they connect. See [Your app and Live](?p=your-app).
+- **See how it fits together**: every screen, API route and database table, and how they connect. See [Blueprint and Live](?p=your-app).
 - **Run it**: Unvibe can start your project on your computer and show it in a tab, so you can try each route and watch your database change.
 
 ## What you need
