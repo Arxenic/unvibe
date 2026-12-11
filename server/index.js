@@ -20,6 +20,7 @@ import * as dbview from './dbview.js';
 import * as github from './github.js';
 import * as local from './local.js';
 import * as guide from './guide.js';
+import * as remodel from './remodel.js';
 import { updater, startBackground, restartSelf } from './update.js';
 
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
@@ -320,6 +321,17 @@ route('POST', '/api/projects/:id/guide/ask', async (req, q, body, { id }) => {
   const question = String(body?.question || '');
   try { return guide.ask(id, { question, kind: body?.kind === 'changes' ? 'changes' : 'ask', lessonId: typeof body?.lessonId === 'string' ? body.lessonId : null, simpler: !!body?.simpler, order: await guideOrder(id, question, body?.kind) }); }
   catch (e) { throw httpErr(e.status || 500, e.message); }
+});
+// ----- "Learn only…": a path through just one part of this project -----
+const remodelBody = (b) => ({ preset: remodel.PRESETS[b?.preset] ? b.preset : null, topic: String(b?.topic || '').slice(0, 400), style: String(b?.style || 'normal') });
+async function remodelOrder(b) { return router.byTier(await orderFor('lesson').catch(() => []), b.preset === 'changes' || b.style === 'deep' ? 'complex' : 'medium', 20000, loadSettings()); }
+route('POST', '/api/projects/:id/remodel/estimate', async (req, q, body, { id }) => {
+  const b = remodelBody(body);
+  try { return remodel.estimate(id, b, await remodelOrder(b)); } catch (e) { throw httpErr(e.status || 500, e.message); }
+});
+route('POST', '/api/projects/:id/remodel', async (req, q, body, { id }) => {
+  const b = remodelBody(body);
+  try { return remodel.start(id, b, await remodelOrder(b)); } catch (e) { throw httpErr(e.status || 500, e.message); }
 });
 route('POST', '/api/projects/:id/guide/clear', async (req, q, body, { id }) => guide.clearHistory(id));
 route('POST', '/api/projects/:id/guide/focus/remove', async (req, q, body, { id }) => guide.removeFocus(id, String(body?.fid || '')));

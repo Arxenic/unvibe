@@ -195,6 +195,20 @@ export function estimate(id, question, { kind, lessonId, order }) {
   return { tier, provider, name: A.WHO[provider], model: pl.model || null, estimate: freeai.isFree(provider) ? freeai.freeEstimate(provider, 1) : usage.estimate(provider, calls), contextChars: ctx.text.length };
 }
 
+// ---------- the diff, safe to send ----------
+export function diffText(ch) {
+  const safeFiles = ch.files.filter((f) => !isSecretFile(f.path));
+  // code first, then config, docs and marketing last; secrets and binary files never
+  const rank = (f) => (/\.(md|txt|html?)$|^(docs|marketing|art)\//i.test(f) ? 3 : /(^|\/)(package(-lock)?\.json|composer\.(json|lock)|.*\.(ya?ml|toml|ini|lock))$/i.test(f) ? 2 : 1);
+  let patch = ch.patch.split(/(?=^diff --git )/m)
+    .map((p) => ({ p, f: (p.match(/^diff --git a\/(\S+)/) || [])[1] || '' }))
+    .filter(({ p, f }) => f && !SECRET_FILE.test(f) && !/^Binary files /m.test(p))
+    .sort((a, b) => rank(a.f) - rank(b.f)).map(({ p }) => p.length > 6000 ? p.slice(0, 6000) + '\n...(this file’s diff cut)\n' : p).join('');
+  patch = redact(patch); if (patch.length > 26000) patch = patch.slice(0, 26000) + '\n...(diff cut)';
+  return `CHANGES ${ch.where.toUpperCase()} since the scan (${ch.base} -> ${ch.target})\nCommits:\n${ch.commits.join('\n') || '(uncommitted edits)'}\nFiles:\n${safeFiles.map((f) => `${f.status} ${f.path}${f.from ? ' (was ' + f.from + ')' : ''}`).join('\n')}\n<repo_file path="(diff)">\n${patch}\n</repo_file>`;
+}
+export function saveFocus(id, f) { const h = history(id); h.focus = [f, ...(h.focus || []).filter((x) => x.title !== f.title)].slice(0, 12); saveHistory(id, h); return h.focus; }
+
 // ---------- ask ----------
 export function ask(id, { question, lessonId, kind = 'ask', simpler = false, order }) {
   question = String(question || '').trim();
@@ -220,15 +234,7 @@ export function ask(id, { question, lessonId, kind = 'ask', simpler = false, ord
       h.messages.push({ role: 'you', text: 'What changed since I scanned this project?', at: now }, reply); saveHistory(id, h);
       return { reply };
     }
-    const safeFiles = ch.files.filter((f) => !isSecretFile(f.path));
-    // code first, then config, docs and marketing last; secrets and binary files never
-    const rank = (f) => (/\.(md|txt|html?)$|^(docs|marketing|art)\//i.test(f) ? 3 : /(^|\/)(package(-lock)?\.json|composer\.(json|lock)|.*\.(ya?ml|toml|ini|lock))$/i.test(f) ? 2 : 1);
-    let patch = ch.patch.split(/(?=^diff --git )/m)
-      .map((p) => ({ p, f: (p.match(/^diff --git a\/(\S+)/) || [])[1] || '' }))
-      .filter(({ p, f }) => f && !SECRET_FILE.test(f) && !/^Binary files /m.test(p))
-      .sort((a, b) => rank(a.f) - rank(b.f)).map(({ p }) => p.length > 6000 ? p.slice(0, 6000) + '\n...(this file’s diff cut)\n' : p).join('');
-    patch = redact(patch); if (patch.length > 26000) patch = patch.slice(0, 26000) + '\n...(diff cut)';
-    extra = `\n\nCHANGES ${ch.where.toUpperCase()} since the scan (${ch.base} -> ${ch.target})\nCommits:\n${ch.commits.join('\n') || '(uncommitted edits)'}\nFiles:\n${safeFiles.map((f) => `${f.status} ${f.path}${f.from ? ' (was ' + f.from + ')' : ''}`).join('\n')}\n<repo_file path="(diff)">\n${patch}\n</repo_file>`;
+    extra = '\n\n' + diffText(ch);
     task = 'Explain what changed in this project since I scanned it, file by file, in plain words: what each change does and why it probably matters. Then make a focus path (make=true) with the existing lessons that cover the changed files, titled "What changed". Mention changed files that no lesson covers yet.';
   }
   if (simpler) task += '\n(Explain it as simply as you can: no jargon without a one-line meaning, short sentences, one small example.)';

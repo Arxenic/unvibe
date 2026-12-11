@@ -44,6 +44,10 @@ For subscription AI, install at least one of `npm install -g @anthropic-ai/claud
 4. **Command lessons** come first: the real terminal commands this repo was built with (`composer create-project`, `npm create vite`, `npm install …`, `npx shadcn add …`, `php artisan make:migration …`, `npm run dev`), worked out from your files. Lessons for generated files start with the command that created them.
 5. **Package lines are explained while you type:** for every line of `package.json` / `composer.json` / `requirements.txt`, whether it's front end, back end or a developer tool, what it is, which of your files use it, and the command that added it (so you know nobody types these by hand).
 
+### Learn only one part
+
+Don't want to rebuild the whole app? On the learning path, pick **Front end**, **Back end**, **API**, **Database**, **Login** or **What changed**, or type any part ("the map page", "how payments work"). Choose how detailed: **Full**, **Simpler**, **Key parts only** or **In depth**. The AI remodels the path around just that part of *this* project: only the lessons that cover it, regrouped into short chapters, with one line on why each lesson is there. **What changed** compares your copy with the newest commits (or your folder with the commit from when you scanned it), explains each change, and lists changed files no lesson covers yet. Your full path stays as it is, and you can keep several of these. The cost is shown before it runs.
+
 ### AI use follows complexity
 
 Each part of your code gets a complexity level (simple, medium or complex) from its size, decisions (if/else), loops, async code, nesting, and whether it touches login, passwords, payments and the like. Simple parts get a light model and little thinking (Claude Haiku, a small free-model answer). Complex parts go to your strongest AI with more thinking (Claude Sonnet or your chosen model, ChatGPT with more reasoning, a big-context free AI). Your Claude model in Settings is the ceiling. You see the level and the cost before every call, and can switch it off ("Same for every part").

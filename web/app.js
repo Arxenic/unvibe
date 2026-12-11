@@ -768,20 +768,39 @@ function renderPath() {
   const fid = new URLSearchParams(location.hash.split('?')[1] || '').get('focus');
   const focus = focusList.find((f) => f.id === fid) || null;
   const inFocus = (id) => !focus || focus.lessonIds.includes(id);
+  const row = (id, why) => {
+    const l = an.lessons.find((x) => x.id === id); if (!l) return '';
+    const d = p.progress[id]?.done, isNext = nx?.id === id;
+    return `<a class="lesson ${d ? 'done' : ''} ${isNext ? 'next' : ''}" href="#/p/${p.meta.id}/l/${id}">
+          <span class="num">${lnum(id)}</span>
+          <div><div class="ti">${esc(l.title)}</div><div class="fi">${l.kind === 'commands' ? `${l.endLine} command${l.endLine === 1 ? '' : 's'} in the terminal` : `${esc(l.path)}${l.startLine > 1 || l.endLine < (fileLines[l.path] || 0) ? ` · lines ${l.startLine}–${l.endLine}` : ''}${l.command ? ' · starts with a command' : ''}${DOC_FILE.test(l.path) ? ' · just read it, no code' : ''}`}</div>${why ? `<div class="why">${esc(why)}</div>` : ''}</div>
+          <div class="cs">${l.concepts.slice(0, 3).map((c) => `<span class="chip">${esc(c)}</span>`).join('')}</div>
+          <div class="st">${p.ownWords?.[id] != null ? `<span class="ow" title="Best “in your own words” score">✎ ${p.ownWords[id]}/10</span> ` : ''}${d ? '✓ done' : isNext ? '<span class="btn pri sm">Start</span>' : p.explained[id] ? 'ready' : ''}</div></a>`;
+  };
+  const fdone = focus ? focus.lessonIds.filter((id) => p.progress[id]?.done).length : 0;
+  const STYLE_NAME = { normal: 'Full', simple: 'Simpler', key: 'Key parts only', deep: 'In depth' };
+  const lo = S.learnOnly ||= { preset: '', topic: '', style: 'normal' };
   view.innerHTML = `<div class="pathv">
     <div class="main">
       <div class="phead"><h2>Rebuild ${esc(p.meta.name)}</h2><span class="sub">${an.lessons.length} lessons · ${done} done</span><div class="bar"><i class="add" style="width:${100 * done / an.lessons.length}%"></i></div></div>
       <p class="summary">${esc(an.summary)}</p>
-      ${focusList.length ? `<div class="focusbar"><span class="sub">Show</span><a class="fchip ${focus ? '' : 'on'}" href="#/p/${p.meta.id}/path">All lessons <span>${an.lessons.length}</span></a>${focusList.map((f) => `<a class="fchip ${focus?.id === f.id ? 'on' : ''}" href="#/p/${p.meta.id}/path?focus=${f.id}">${esc(f.title)} <span>${f.lessonIds.length}</span></a>`).join('')}${focus ? `<button class="link" id="rmFocus" style="margin-left:auto">Remove this focus path</button>` : ''}</div>` : ''}
-      ${focus ? `<div class="sub" style="margin:-4px 0 14px">A focus path the guide made for you: only the lessons about “${esc(focus.title)}”, in learning order.</div>` : ''}
-      ${an.chapters.filter((ch) => ch.lessons.some(inFocus)).map((ch, ci) => `<div class="chap"><h3><span>${ci + 1}</span>${esc(ch.title)}</h3>${ch.lessons.filter(inFocus).map((id) => {
-        const l = an.lessons.find((x) => x.id === id), d = p.progress[id]?.done, isNext = nx?.id === id;
-        return `<a class="lesson ${d ? 'done' : ''} ${isNext ? 'next' : ''}" href="#/p/${p.meta.id}/l/${id}">
-          <span class="num">${lnum(id)}</span>
-          <div><div class="ti">${esc(l.title)}</div><div class="fi">${l.kind === 'commands' ? `${l.endLine} command${l.endLine === 1 ? '' : 's'} in the terminal` : `${esc(l.path)}${l.startLine > 1 || l.endLine < (fileLines[l.path] || 0) ? ` · lines ${l.startLine}–${l.endLine}` : ''}${l.command ? ' · starts with a command' : ''}${DOC_FILE.test(l.path) ? ' · just read it, no code' : ''}`}</div></div>
-          <div class="cs">${l.concepts.slice(0, 3).map((c) => `<span class="chip">${esc(c)}</span>`).join('')}</div>
-          <div class="st">${p.ownWords?.[id] != null ? `<span class="ow" title="Best “in your own words” score">✎ ${p.ownWords[id]}/10</span> ` : ''}${d ? '✓ done' : isNext ? '<span class="btn pri sm">Start</span>' : p.explained[id] ? 'ready' : ''}</div></a>`;
-      }).join('')}</div>`).join('')}
+      <section class="learnonly" aria-labelledby="loH">
+        <div class="loh"><h3 id="loH">Learn only one part</h3><span class="sub">Unvibe remodels the path around just that part of ${esc(p.meta.name)}. Your full path stays as it is.</span></div>
+        <div class="lochips" role="group" aria-label="Part to learn">${[['front', 'Front end'], ['back', 'Back end'], ['api', 'API'], ['data', 'Database'], ['auth', 'Login'], ['changes', 'What changed']].map(([v, t]) => `<button class="hbtn ${lo.preset === v ? 'on' : ''}" data-lo="${v}" aria-pressed="${lo.preset === v}">${t}</button>`).join('')}
+          <input id="loTopic" class="ghq" placeholder="or type a part: the map page, how payments work…" value="${esc(lo.topic)}" maxlength="300" aria-label="Or describe the part to learn"></div>
+        <div class="lorow"><div class="seg" id="loStyle">${Object.entries(STYLE_NAME).map(([v, t]) => `<button data-v="${v}" class="${lo.style === v ? 'on' : ''}">${t}</button>`).join('')}</div>
+          <button class="btn pri" id="loGo">Make my path</button><span class="sub" id="loCost"></span></div>
+        <div class="err" id="loErr" role="alert"></div>
+      </section>
+      ${focusList.length ? `<div class="focusbar"><span class="sub">Show</span><a class="fchip ${focus ? '' : 'on'}" href="#/p/${p.meta.id}/path">All lessons <span>${an.lessons.length}</span></a>${focusList.map((f) => `<a class="fchip ${focus?.id === f.id ? 'on' : ''}" href="#/p/${p.meta.id}/path?focus=${f.id}">${esc(f.title)} <span>${f.lessonIds.length}</span></a>`).join('')}</div>` : ''}
+      ${focus ? `<div class="focushead">
+          <div class="fht"><h3>${esc(focus.title)}</h3><span class="sub">${focus.lessonIds.length} lessons · ${fdone} done${focus.style && focus.style !== 'normal' ? ` · ${STYLE_NAME[focus.style] || ''}` : ''}${focus.by ? ` · made by ${esc(NAME[focus.by.provider] || focus.by.provider)}` : ''}</span><button class="link" id="rmFocus">Remove</button></div>
+          ${focus.intro ? `<p>${esc(focus.intro)}</p>` : ''}
+          ${focus.changes?.length ? `<details class="fchanges" open><summary>What changed (${focus.changes.length} file${focus.changes.length === 1 ? '' : 's'})</summary>${focus.changes.map((c) => `<div><span class="mono">${esc(c.path)}</span><p>${esc(c.what)}</p></div>`).join('')}${focus.uncovered?.length ? `<div class="sub">Not in any lesson yet: ${focus.uncovered.map((x) => `<span class="mono">${esc(x)}</span>`).join(', ')}. Scan the project again to get lessons for them.</div>` : ''}</details>` : ''}
+        </div>` : ''}
+      ${focus && focus.chapters?.length
+        ? focus.chapters.map((ch, ci) => `<div class="chap"><h3><span>${ci + 1}</span>${esc(ch.title)}</h3>${ch.lessons.map((x) => row(x.id, x.why)).join('')}</div>`).join('')
+        : an.chapters.filter((ch) => ch.lessons.some(inFocus)).map((ch, ci) => `<div class="chap"><h3><span>${ci + 1}</span>${esc(ch.title)}</h3>${ch.lessons.filter(inFocus).map((id) => row(id)).join('')}</div>`).join('')}
     </div>
     <aside class="side">
       <h3>Your stack</h3>
@@ -798,13 +817,60 @@ function renderPath() {
       <div style="margin-top:8px"><button class="link" id="reanalyze">Analyze again</button></div>
     </aside></div>`;
   bindPrep(p);
-  const rf = $('#rmFocus'); if (rf) rf.onclick = async () => { await api('POST', `/api/projects/${p.meta.id}/guide/focus/remove`, { fid: focus.id }); p.focus = focusList.filter((f) => f.id !== focus.id); location.hash = `#/p/${p.meta.id}/path`; };
+  const rf = $('#rmFocus'); if (rf) rf.onclick = async () => { if (!confirm(`Remove “${focus.title}”? Your progress on its lessons is kept.`)) return; await api('POST', `/api/projects/${p.meta.id}/guide/focus/remove`, { fid: focus.id }); p.focus = focusList.filter((f) => f.id !== focus.id); location.hash = `#/p/${p.meta.id}/path`; };
+  bindLearnOnly(p, lo);
   $('#reanalyze').onclick = async () => {
     if (!confirm('Analyze this repo again? Lessons you finished stay marked as done.')) return;
     S.project.analysis = null; S.project.estimates = await api('GET', `/api/projects/${p.meta.id}/estimates`); renderTop(); renderOverview();
   };
 }
 
+
+// "Learn only one part": pick a preset or type a part, pick how detailed, see the cost, then let the AI remodel the path.
+function bindLearnOnly(p, lo) {
+  const body = () => ({ preset: lo.preset || undefined, topic: lo.preset ? '' : lo.topic, style: lo.style });
+  let t = 0;
+  const cost = () => {
+    clearTimeout(t);
+    const el = $('#loCost'); if (!el) return;
+    if (!lo.preset && lo.topic.trim().length < 3) { el.textContent = 'Pick a part or type one.'; return; }
+    el.textContent = lo.preset === 'changes' ? 'Checking for changes…' : '';
+    t = setTimeout(async () => {
+      try {
+        const e = await api('POST', `/api/projects/${p.meta.id}/remodel/estimate`, body());
+        if (!$('#loCost')) return;
+        if (e.nothing) { $('#loCost').textContent = e.nothing; return; }
+        if (e.none) { $('#loCost').innerHTML = 'No AI connected. <a class="link" href="#/settings">Set one up</a>'; return; }
+        const x = e.estimate || {};
+        $('#loCost').textContent = `${NAME[e.provider] || e.name}${e.model ? ' ' + (MODEL[e.model] || e.model) : ''} · ${x.free ? (x.daily ? `≈ ${pct(x.daily.jobPct)} of today’s free requests` : 'free') : `≈ ${x.weekly}% of your weekly limit`}`;
+      } catch (er) { if ($('#loCost')) $('#loCost').textContent = er.message; }
+    }, lo.preset ? 0 : 450);
+  };
+  $$('[data-lo]').forEach((b) => b.onclick = () => {
+    lo.preset = lo.preset === b.dataset.lo ? '' : b.dataset.lo; if (lo.preset) { lo.topic = ''; $('#loTopic').value = ''; }
+    $$('[data-lo]').forEach((x) => { const on = x.dataset.lo === lo.preset; x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); });
+    cost();
+  });
+  $('#loTopic').oninput = (e) => { lo.topic = e.target.value; if (lo.topic) { lo.preset = ''; $$('[data-lo]').forEach((x) => { x.classList.remove('on'); x.setAttribute('aria-pressed', 'false'); }); } cost(); };
+  $('#loTopic').onkeydown = (e) => { if (e.key === 'Enter') $('#loGo').click(); };
+  $$('#loStyle button').forEach((b) => b.onclick = () => { lo.style = b.dataset.v; $$('#loStyle button').forEach((x) => x.classList.toggle('on', x === b)); cost(); });
+  $('#loGo').onclick = async () => {
+    const go = $('#loGo'), err = $('#loErr'); err.textContent = '';
+    if (!lo.preset && lo.topic.trim().length < 3) { err.textContent = 'Pick a part, or type what you want to learn.'; return; }
+    go.disabled = true; go.textContent = lo.preset === 'changes' ? 'Comparing versions…' : 'Making your path…';
+    try {
+      const r = await api('POST', `/api/projects/${p.meta.id}/remodel`, body());
+      if (r.nothing) { err.textContent = ''; toast(r.nothing); return; }
+      let j; for (;;) { j = await api('GET', `/api/jobs/${r.job.id}`); if (j.status !== 'running') break; await new Promise((ok) => setTimeout(ok, 1200)); }
+      if (j.status !== 'done') throw new Error(j.error || 'Couldn’t make the path.');
+      if (j.result.irrelevant) { err.textContent = j.result.irrelevant; return; }
+      p.focus = j.result.all; S.learnOnly = { preset: '', topic: '', style: lo.style };
+      location.hash = `#/p/${p.meta.id}/path?focus=${j.result.focus.id}`;
+    } catch (e) { err.textContent = e.message; }
+    finally { if (go.isConnected) { go.disabled = false; go.textContent = 'Make my path'; } }
+  };
+  cost();
+}
 
 function prepPanel(p, an) {
   const left = an.lessons.filter((l) => !p.explained[l.id] && !p.progress[l.id]?.done).length;
