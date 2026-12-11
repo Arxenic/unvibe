@@ -19,7 +19,7 @@ Unvibe won't update while it's in the middle of AI work, so nothing you paid for
 
 | How you installed | How to update |
 |---|---|
-| **Windows** installer | Open **Unvibe-Setup.cmd** again, or paste the PowerShell line from [Install](?p=install). |
+| **Windows** installer | Open **Unvibe-Setup.cmd** again, or paste the PowerShell line from [Install](?p=install). If Unvibe is on another drive (for example `F:\Unvibe`, because your main drive was nearly full when you installed), use **Update now** in the app instead: it updates Unvibe where it is. Running the installer again could put a fresh copy on your main drive without your projects. |
 | **Mac** installer | Paste the Terminal line from [Install](?p=install) again. |
 | From source with Git | Stop Unvibe, run `git pull` in its folder, start it again. |
 

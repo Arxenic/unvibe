@@ -5,7 +5,7 @@
 **Settings → Apps → Installed apps → Unvibe → Uninstall.** This removes the app, its shortcuts, the `unvibe://` link **and the data folder**.
 
 > [!WARNING]
-> The data folder (`%LOCALAPPDATA%\Unvibe\data`) holds your progress, settings, keys, the copies of projects Unvibe downloaded, and anything your app created while it ran in Live. Copy out anything you want to keep before you uninstall. Projects you added from your own folders are not touched.
+> The data folder is usually `%LOCALAPPDATA%\Unvibe\data`. If your main drive was nearly full when you installed, Unvibe went on the drive with the most space instead, for example `F:\Unvibe\data`. To check: press **Windows key + R**, paste `%LOCALAPPDATA%\Unvibe` and press Enter; if that folder doesn't exist, look for an `Unvibe` folder at the top of your other drives. It holds your progress, settings, keys, the copies of projects Unvibe downloaded, and anything your app created while it ran in Live. Copy out anything you want to keep before you uninstall. Projects you added from your own folders are not touched.
 
 ## Mac
 

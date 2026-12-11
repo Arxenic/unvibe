@@ -4,7 +4,7 @@ Unvibe is free. The AI is either free or a subscription you already have. Unvibe
 
 ## Shown before it runs, as a share of your plan
 
-Before any AI work starts you see the cost in words you can judge, for example **≈ 0.2% of your weekly Claude limit**, instead of tokens. This is Unvibe's own estimate: at first it is based on built-in rates and the expected size of the work, so it can be off. It gets more accurate as Unvibe reads your real usage. **Check usage** in Settings reads your current usage.
+Before a single piece of AI work starts (analyzing a project, explaining one lesson) you see the cost in words you can judge, for example **≈ 0.2% of your weekly Claude limit**, instead of tokens. One exception: **Get lessons ready** shows how many lessons it will explain, not a cost, so start with **Next 5** if you want to see what a few cost first. This is Unvibe's own estimate: at first it is based on built-in rates and the expected size of the work, so it can be off. It gets more accurate as Unvibe reads your real usage. **Check usage** in Settings reads your current usage.
 
 ## Free allowances
 
