@@ -2,7 +2,10 @@
 
 ## Windows
 
-**Settings → Apps → Installed apps → Unvibe → Uninstall.** This removes the app, its shortcuts, the `unvibe://` link and the data folder.
+**Settings → Apps → Installed apps → Unvibe → Uninstall.** This removes the app, its shortcuts, the `unvibe://` link **and the data folder**.
+
+> [!WARNING]
+> The data folder (`%LOCALAPPDATA%\Unvibe\data`) holds your progress, settings, keys, the copies of projects Unvibe downloaded, and anything your app created while it ran in Live. Copy out anything you want to keep before you uninstall. Projects you added from your own folders are not touched.
 
 ## Mac
 
@@ -24,4 +27,9 @@ Or in Finder choose **Go → Go to Folder**, type `~/.unvibe` and drag that fold
 
 ## From source
 
-Stop Unvibe, delete the folder you cloned, and delete `~/.unvibe` if you want your data gone too.
+Stop Unvibe and delete the folder you cloned. Your data is in a separate folder; delete it too if you want it gone:
+
+- Windows: `%USERPROFILE%\.unvibe` (paste that into File Explorer's address bar)
+- Mac and Linux: `~/.unvibe`
+
+If you started Unvibe with `--home <folder>` or set `UNVIBE_HOME`, your data is in that folder instead.

@@ -6,7 +6,7 @@ Yes. Unvibe is free and open source. The AI is either free (see [Connect an AI](
 
 ## Does my code leave my computer?
 
-Unvibe runs on your computer. Only the parts it explains are sent to the AI you choose. With Ollama or LM Studio, nothing leaves your computer. See [Privacy and safety](?p=privacy).
+Only when you ask for AI help, and only to the AI you choose. It is sent what it needs: an outline of the project when you analyze it, the lesson's code when it explains, and matching pieces of your files when you ask the guide a question. With Ollama or LM Studio the AI runs on your computer, so your code doesn't leave it. See [Privacy and safety](?p=privacy) for the details.
 
 ## Which apps does it understand?
 

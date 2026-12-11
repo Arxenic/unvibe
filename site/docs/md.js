@@ -78,8 +78,8 @@ export function render(md) {
       const items = [];
       while (i < lines.length) {
         const m = /^(\s*)([-*]|\d+\.)\s+(.*)$/.exec(lines[i]);
-        if (m && /\d/.test(m[2]) === ordered && m[1].length < 2) { items.push([m[3]]); i++; continue; }
-        if (items.length && /^\s{2,}\S/.test(lines[i])) { items[items.length - 1].push(lines[i].trim()); i++; continue; }
+        if (m && /\d/.test(m[2]) === ordered && m[1].length < li[1].length + 2) { items.push([m[3]]); i++; continue; }   // same indent as the first item (always true for it, so the parser moves on)
+        if (items.length && lines[i].search(/\S/) >= li[1].length + 2) { items[items.length - 1].push(lines[i].trim()); i++; continue; }
         break;
       }
       out.push(`<${ordered ? 'ol' : 'ul'}>${items.map((it) => `<li>${it.some((l) => /^```/.test(l)) ? render(it.join('\n')).html : inline(it.join(' '))}</li>`).join('')}</${ordered ? 'ol' : 'ul'}>`);
@@ -95,6 +95,7 @@ export function render(md) {
 }
 
 // Plain text of a page, for search.
+export const words = (s) => String(s).toLowerCase().replace(/[#>*`|_-]+/g, ' ').split(/\s+/).filter(Boolean);
 export function plainText(md) {
   return String(md).replace(/```[\s\S]*?```/g, ' ').replace(/<!--[\s\S]*?-->/g, ' ').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[#>*`|_-]+/g, ' ').replace(/\s+/g, ' ').trim();
 }

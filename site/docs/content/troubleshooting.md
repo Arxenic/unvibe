@@ -8,7 +8,7 @@ Click **More info**, then **Run anyway**. This appears for new apps that aren't 
 
 ### The Mac installer says it couldn't reach nodejs.org or GitHub
 
-Check your internet connection and paste the line again. Nothing half-installed is left behind: a failed download changes nothing.
+Check your internet connection and paste the line again. Your existing Unvibe (if you had one) is kept as it was. The installer may already have downloaded or replaced its private copy of Node.js before the failure; that's harmless and is reused next time.
 
 ### Mac: “Unvibe can't start. Part of Unvibe is missing”
 
@@ -50,4 +50,4 @@ Read the **Output** tab: it shows the error from your project. If a tool is miss
 
 ## Still stuck?
 
-[Open an issue on GitHub](https://github.com/Arxenic/unvibe/issues) with a screenshot. On Windows the log is in `%LOCALAPPDATA%\Unvibe\data\unvibe.log`, on a Mac in `~/.unvibe/unvibe.log`.
+[Open an issue on GitHub](https://github.com/Arxenic/unvibe/issues) with a screenshot. Installed Unvibe writes a log: on Windows in `%LOCALAPPDATA%\Unvibe\data\unvibe.log`, on a Mac in `~/.unvibe/unvibe.log`. Started from source, it only writes one if you add `--log` (`npm start -- --log`); the log then goes in your data folder (`~/.unvibe`, or the folder you gave with `--home`).

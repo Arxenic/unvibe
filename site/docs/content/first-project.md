@@ -20,7 +20,7 @@ Scanning is **free and uses no AI**. Unvibe reads your files, works out the lang
 
 ## Analyze it
 
-When you're ready, press **Analyze**. One AI call turns your project into:
+When you're ready, press **Analyze for free** (with a free AI) or **Analyze with Claude** / **Analyze with ChatGPT** (with a subscription). One AI call turns your project into:
 
 - an **app map** and the user flows, traced from the screen to the database;
 - a **learning path**: lessons in the order a developer would build them;

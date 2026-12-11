@@ -151,7 +151,7 @@ Your computer
 ### User docs (`site/docs`)
 
 - `site/docs/index.html` is a single page: the menu comes from `nav.json`, each page is a Markdown file in `content/`, rendered in the browser by `md.js` (no dependencies; escapes all HTML, only http(s)/in-site links). No build step, so the published docs are always the Markdown in the repo.
-- Pages are `/docs?p=<name>`: works on Vercel, GitHub Pages and any static server, with Back/Forward (`history.pushState`). Search loads every page on first use. "On this page" follows the `##`/`###` headings.
+- Pages are `/docs?p=<name>`, with Back/Forward (`history.pushState`). Assets are loaded from `/docs/...` at the site root, so the docs work on Vercel and any static server that serves `site/` at its root. Hosted under a sub-path (like a GitHub Pages project site), they would not load; the GitHub Pages copy sends visitors to Vercel instead. Search loads every page on first use. "On this page" follows the `##`/`###` headings.
 - Live from GitHub, cached in `localStorage` and never blocking the page: "Last updated" per page (latest commit touching that file) and the "What's new" page (latest commits on `main`). Rate-limited or offline, those lines are simply left out.
 - `test/docs.test.js` keeps them honest (menu ↔ files, links and anchors, install lines identical in docs/site/README, UI labels the docs mention still exist in the app, renderer safety).
 

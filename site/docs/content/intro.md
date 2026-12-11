@@ -2,7 +2,7 @@
 
 Unvibe turns an app your AI built into a step-by-step course made from **your own code**. You rebuild the app by hand, from the database to the screen, in the order a developer would build it, with every line explained in plain words.
 
-It runs on your computer as a small web app at `http://127.0.0.1:4317`. Your code stays on your machine; only the parts being explained are sent to the AI you choose.
+It runs on your computer as a small web app at `http://127.0.0.1:4317`. Your code stays on your machine. When you ask the AI for help, it is sent what it needs to answer: an outline of the project when you analyze it, and the code of the lesson (plus some of your app's context) when it explains. See [Privacy and safety](?p=privacy).
 
 ## What you can do with it
 

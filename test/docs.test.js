@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { render, slug, plainText } from '../site/docs/md.js';
+import { render, slug, plainText, words } from '../site/docs/md.js';
 
 const repo = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const docs = path.join(repo, 'site', 'docs');
@@ -63,7 +63,7 @@ test('the docs mention the settings and buttons by the names the app really uses
   // Labels the docs present as things to click or tick in the app. If one is renamed in the app, update the docs.
   const uiLabels = ['Update now', 'Not now', 'Update by hand instead', 'Tell me when a newer Unvibe is available', 'Keep my code on this computer',
     'Use them together', 'Use only the one I pick', 'Connect a free AI', 'Get lessons ready', 'Explain this part', 'Fill gaps', 'Recall', 'Checkpoint',
-    'Learn only one part', 'Make my path', 'Find it on this computer', 'Browse…', 'Check again', 'Check usage', 'Run anyway', 'Download model', 'Stop Unvibe'];
+    'Learn only one part', 'Make my path', 'Find it on this computer', 'Browse…', 'Check again', 'Check usage', 'Run anyway', 'Download model', 'Stop Unvibe', 'Analyze for free', 'Analyze with', 'Pick from your GitHub', 'Check usage'];
   for (const l of uiLabels) {
     assert.ok(app.includes(l), `the app no longer says "${l}"; update the docs that mention it`);
   }
@@ -98,4 +98,15 @@ test('the Markdown renderer handles the pieces the docs use', () => {
   assert.match(r.html, /<div class="live" data-live="whats-new"><\/div>/);
   assert.equal(slug('What’s new?'), 'what-s-new');
   assert.equal(plainText('# A\n\n**b** [c](?p=d)\n```\nx\n```'), 'A b c');
+});
+
+test('an indented list still renders (and never hangs the page)', () => {
+  assert.match(render('# T\n\n  - item\n  - two').html, /<ul><li>item<\/li><li>two<\/li><\/ul>/);
+  assert.match(render('   1. one\n').html, /<ol><li>one<\/li><\/ol>/);
+});
+
+test('search splits words the same way for the query and the page text', () => {
+  const text = plainText('Start with `UNVIBE_NO_UPDATE_CHECK=1`.').toLowerCase();
+  for (const t of words('UNVIBE_NO_UPDATE_CHECK')) assert.ok(text.includes(t), t);
+  assert.deepEqual(words('Learn  only-one part'), ['learn', 'only', 'one', 'part']);
 });

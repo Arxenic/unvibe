@@ -41,7 +41,7 @@ Every change must work on **Windows and macOS**. Linux should not break. GitHub 
 ## Docs (`site/docs`)
 
 - The docs at unvibeapp.vercel.app/docs are Markdown files in `site/docs/content`; the menu is `site/docs/nav.json`. There is no build step: a merged change is live when the site is next deployed.
-- **A change people can see updates its docs page in the same pull request**: a new or renamed button or setting, a new install step, a changed limit or default. `test/docs.test.js` fails if a page is missing from the menu, a link is broken, the install lines differ between the docs, the website and the README, or the app drops a button name the docs tell people to click.
+- **A change people can see updates its docs page in the same pull request**: a new or renamed button or setting, a new install step, a changed limit or default. `test/docs.test.js` fails if a page is missing from the menu, a link is broken, the install lines differ between the docs, the website and the README, or the app drops one of the button names listed in that test (`uiLabels`). When the docs start naming a new button, add it to that list.
 - Write for learners: plain words, the exact on-screen names in **bold**, steps for Windows and Mac where they differ.
 - "Last updated" on each page and the "What's new" page come live from GitHub; nothing to edit by hand.
 

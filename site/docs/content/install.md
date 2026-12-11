@@ -43,7 +43,7 @@ npx github:Arxenic/unvibe
 
 ## From source (any computer)
 
-For developers who want to change Unvibe itself. You need Node.js 20 or newer; Git is optional.
+For developers who want to change Unvibe itself. You need Node.js 20 or newer and **Git** for the commands below. Without Git, download the code as a ZIP from [GitHub](https://github.com/Arxenic/unvibe) (**Code → Download ZIP**), unzip it, open a terminal in that folder and run `npm start`.
 
 ```bash
 git clone https://github.com/Arxenic/unvibe.git

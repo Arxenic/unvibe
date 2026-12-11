@@ -12,7 +12,11 @@ The AI rebuilds the path around just that part of *this* project: only the lesso
 
 ## What changed
 
-**What changed** compares your copy with the newest commits (or a folder with the version you scanned). It explains each change in plain words and lists changed files that no lesson covers yet, so nothing slips past you.
+**What changed** compares your copy with the newest commits, or a folder on your computer with the version you scanned. It explains the changes in plain words and lists changed files that no lesson covers yet (up to 30 of each).
+
+Comparing needs **Git** installed and a project with Git history. A folder that isn't a Git repo can't be compared; Unvibe says so.
+
+If no lesson covers any of the changes, Unvibe tells you to scan the project again so it can make lessons for them.
 
 > [!TIP]
 > The cost is shown before it runs. A focused path is much cheaper than analyzing the whole app again.

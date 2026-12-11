@@ -17,7 +17,7 @@ Unvibe can run your project on your computer and show it in a tab:
 Works with Node (Next.js, Vite, Astro, Express…), Python (Flask, FastAPI, Django) and Laravel. Databases: SQLite, Supabase, and Postgres, MySQL or MongoDB through your project's own driver.
 
 > [!NOTE]
-> Live is read-only towards your database: Unvibe never writes to it. Packages and caches go into Unvibe's own data folder, not your system.
+> The database viewer only reads. But Live runs your real app: its setup steps can create or migrate a local database, and requests you send to your app can change its data, as they would anywhere. Packages and caches go into Unvibe's own data folder, not your system.
 
 ## If something is missing
 

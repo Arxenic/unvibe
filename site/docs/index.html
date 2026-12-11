@@ -162,7 +162,7 @@ td{color:#d4d1ca}
 </div>
 
 <script type="module">
-import { render, plainText } from '/docs/md.js';
+import { render, plainText, words } from '/docs/md.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -172,7 +172,11 @@ const PAGES = NAV.sections.flatMap((s) => s.pages.map((p) => ({ ...p, section: s
 const byId = Object.fromEntries(PAGES.map((p) => [p.p, p]));
 const cache = new Map();
 const source = (p) => {
-  if (!cache.has(p)) cache.set(p, fetch(`/docs/content/${p}.md`).then((r) => (r.ok ? r.text() : Promise.reject(new Error(r.status)))));
+  if (!cache.has(p)) {
+    const req = fetch(`/docs/content/${p}.md`).then((r) => (r.ok ? r.text() : Promise.reject(new Error(r.status))));
+    req.catch(() => { if (cache.get(p) === req) cache.delete(p); });   // a failed load is tried again next time
+    cache.set(p, req);
+  }
   return cache.get(p);
 };
 
@@ -276,7 +280,7 @@ async function show(p, { focus = false } = {}) {
   drawPager(p);
   $('edit').href = `https://github.com/${REPO}/edit/main/site/docs/content/${p}.md`;
   lastUpdated(p, token);
-  if (matchMedia('(max-width:760px)').matches) $('menu').open = false;
+  if (phone.matches) $('menu').open = false;
   if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
   else if (focus) { window.scrollTo(0, 0); $('article').querySelector('h1')?.focus({ preventScroll: true }); }
 }
@@ -297,21 +301,28 @@ document.addEventListener('click', (e) => {
 addEventListener('popstate', () => show(current()));
 
 // ---- search: every page, loaded the first time you search ----
-let index;
-const loadIndex = () => (index ??= Promise.all(PAGES.map(async (p) => ({ ...p, text: plainText(await source(p.p).catch(() => '')) }))));
+// Pages that failed to load (offline for a moment) are left out of this round and fetched again by the next search.
+const indexed = new Map();
+const loadIndex = async () => {
+  await Promise.all(PAGES.filter((p) => !indexed.has(p.p)).map((p) => source(p.p).then((md) => indexed.set(p.p, { ...p, text: plainText(md) }), () => {})));
+  return PAGES.map((p) => indexed.get(p.p) || { ...p, text: '' });
+};
 const q = $('q'), results = $('results');
-function closeResults() { results.hidden = true; q.setAttribute('aria-expanded', 'false'); }
+let searchRun = 0;
+function closeResults() { searchRun++; results.hidden = true; q.setAttribute('aria-expanded', 'false'); }
 function mark(text, terms) {
   let s = esc(text);
   for (const t of terms) s = s.replace(new RegExp(`(${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'ig'), '<mark>$1</mark>');
   return s;
 }
 async function search() {
-  const terms = q.value.toLowerCase().split(/\s+/).filter((t) => t.length > 1);
+  const terms = words(q.value).filter((t) => t.length > 1);   // same splitting as the page text, so UNVIBE_NO_UPDATE_CHECK is found
   if (!terms.length) return closeResults();
+  const run = ++searchRun;
   const all = await loadIndex();
+  if (run !== searchRun) return;   // closed (Escape, a click elsewhere) or a newer search started while pages loaded
   const hits = all.map((p) => {
-    const title = p.title.toLowerCase(), text = p.text.toLowerCase();
+    const title = words(p.title).join(' '), text = p.text.toLowerCase();
     if (!terms.every((t) => title.includes(t) || text.includes(t))) return null;
     const score = terms.reduce((n, t) => n + (title.includes(t) ? 10 : 0) + Math.min(5, text.split(t).length - 1), 0);
     let at = Math.max(0, text.indexOf(terms[0]) - 50);
@@ -344,7 +355,10 @@ document.addEventListener('keydown', (e) => {
   if (e.key === '/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) && !e.metaKey && !e.ctrlKey) { e.preventDefault(); q.focus(); }
 });
 
-if (matchMedia('(max-width:760px)').matches) $('menu').open = false;
+// On phones the menu folds away; on wider screens it is always open (its toggle is hidden there).
+const phone = matchMedia('(max-width:760px)');
+$('menu').open = !phone.matches;
+phone.addEventListener('change', () => { $('menu').open = !phone.matches; });
 show(current());
 </script>
 </body>

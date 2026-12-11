@@ -1,6 +1,6 @@
 # What's new
 
-The newest changes to Unvibe, read live from GitHub each time you open this page. Unvibe itself tells you when one of these reaches you; see [Updating Unvibe](?p=updates).
+The newest changes to Unvibe, read from GitHub. Your browser keeps the list for up to an hour, so a change made in the last hour may not show yet. Unvibe itself tells you when one of these reaches you; see [Updating Unvibe](?p=updates).
 
 <!-- live:whats-new -->
 
