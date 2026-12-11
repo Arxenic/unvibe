@@ -26,6 +26,7 @@ const DEFAULTS = {
   codexModel: '',              // empty = the user's Codex default
   weeklyCap: 80,               // refuse to start work that would pass this % of the weekly limit
   level: 'read',               // 'new' | 'read' | 'write'
+  updateCheck: true,           // once a day, ask GitHub whether a newer Unvibe exists (never downloads anything)
 };
 
 export function loadSettings() {

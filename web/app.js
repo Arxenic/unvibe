@@ -53,6 +53,7 @@ function renderTop(tab) {
     a.href = a.dataset.tab === 'work' ? `#/p/${p?.meta.id}/l/${S.lastLesson?.[p?.meta.id] || lid || 'L1'}` : a.dataset.tab === 'live' ? `#/p/${p?.meta.id}/live/${S.liveSub?.[p?.meta.id] || 'app'}` : `#/p/${p?.meta.id}/${a.dataset.tab}`;
   });
   const st = S.state; if (!st) return;
+  renderUpdate();
   const prov = st.settings.provider, ps = st.providers[prov];
   const u = ps?.usage;
   const team = st.team?.routes;
@@ -86,6 +87,7 @@ async function route() {
   try {
     if (!S.state) S.state = await api('GET', '/api/state');
     if (!S.catalog) S.catalog = await api('GET', '/api/free/catalog');
+    if (!S.updateAt || Date.now() - S.updateAt > 600_000) await refreshUpdate();
     if (h === '/settings') { S.project = null; renderTop(); return renderSettings(); }
     const c = h.match(/^\/connect(?:\/([\w-]+))?$/);
     if (c) { S.project = null; renderTop(); return renderConnect(c[1]); }
@@ -105,6 +107,81 @@ async function route() {
 }
 window.addEventListener('hashchange', route);
 window.addEventListener('unvibe-focus', (e) => { if (S.project?.meta.id === e.detail.pid) { S.project.focus = e.detail.focus; if (/\/path(\?|$)/.test(location.hash)) renderPath(); } });
+// The first background check finishes a few seconds after start-up: pick its answer up (this reads what the server already knows; it never asks GitHub).
+setTimeout(() => { if (!S.installing) refreshUpdate(); }, 8000);
+setInterval(() => { if (!S.installing && !document.hidden) refreshUpdate(); }, 5 * 60_000);
+
+// ---------------- updates ----------------
+async function refreshUpdate() {
+  try { S.update = await api('GET', '/api/update'); S.updateAt = Date.now(); } catch { S.update = null; }
+  renderUpdate();
+}
+function renderUpdate() {
+  const u = S.update, chip = $('#updChip'), pan = $('#updPanel');
+  if (!chip || !pan) return;
+  if (!u?.available) { chip.hidden = true; try { pan.hidePopover(); } catch {} return; }
+  chip.hidden = false;
+  if (!('popover' in HTMLElement.prototype)) { chip.removeAttribute('popovertarget'); chip.onclick = () => { location.hash = '#/settings'; }; return; }
+  if (S.installing || (pan.matches(':popover-open') && pan.dataset.latest === u.latest)) return;   // don't redraw under the learner's hands
+  pan.dataset.latest = u.latest;
+  pan.innerHTML = `<h2>Update available</h2>
+    <p class="sub">${u.behind === 1 ? 'There is 1 new change' : `There are ${u.behind} new changes`} since the version on this computer.</p>
+    ${u.titles.length ? `<ul class="updlist">${u.titles.map((t) => `<li>${esc(t)}</li>`).join('')}${u.more ? `<li class="more">and ${u.more} more</li>` : ''}</ul>` : ''}
+    <p class="updhow">Unvibe downloads it, restarts itself and comes back to this page, in about 20 seconds. Your projects and settings are kept. A running preview of your app will stop.</p>
+    <div class="inline"><button type="button" class="btn pri" id="updNow">Update now</button>${u.url ? `<a class="btn" href="${esc(u.url)}" target="_blank" rel="noopener noreferrer">See every change</a>` : ''}<button type="button" class="link" id="updLater">Not now</button></div>
+    <p class="updmsg" id="updMsg" role="status" aria-live="polite"></p>
+    <details class="updhand"><summary>Update by hand instead</summary><p class="updhow">${esc(u.how.text)}</p>${u.how.command ? `<pre class="updcmd mono">${esc(u.how.command)}</pre>` : ''}</details>`;
+  $('#updNow').onclick = (e) => installUpdate(e.target, (t, bad) => { const m = $('#updMsg'); if (!m) return; m.textContent = t; m.classList.toggle('bad', !!bad); if (bad) { const d = $('.updhand'); if (d) d.open = true; } });
+  $('#updLater').onclick = async () => {
+    try { pan.hidePopover(); } catch {}
+    try { S.update = await api('POST', '/api/update/dismiss', { sha: u.latest }); } catch {}
+    renderUpdate(); $('#topSet')?.focus();
+  };
+}
+async function installUpdate(btn, say) {
+  const label = btn.textContent;
+  S.installing = true;
+  btn.disabled = true; btn.textContent = 'Updating…'; say('Downloading the update…');
+  try {
+    const r = await api('POST', '/api/update/apply');
+    say('Restarting Unvibe… this page reloads by itself.');
+    const until = Date.now() + 60_000;
+    for (;;) {
+      await new Promise((ok) => setTimeout(ok, 700));
+      const p = await fetch('/api/ping', { cache: 'no-store' }).then((x) => x.json()).catch(() => null);
+      if (p?.app === 'unvibe' && p.boot !== r.boot) break;
+      if (Date.now() > until) throw new Error('Unvibe did not come back by itself. Open it again from its icon or with npm start.');
+    }
+    location.reload();
+  } catch (e) { S.installing = false; btn.disabled = false; btn.textContent = label; say(e.message || 'The update did not work.', true); }
+}
+function updateSection(set) {
+  const u = S.update || {};
+  let line;
+  if (set.updateCheck === false) line = 'Update check is off.';
+  else if (u.known === false) line = 'Unvibe can’t tell which version this copy is (it wasn’t put here by the installer or by Git), so it can’t check.';
+  else if (u.comparable === false) line = 'This copy has changes the official Unvibe doesn’t have (or was built from a version GitHub doesn’t know), so it can’t be compared.';
+  else if (u.pending) line = `<b>Update available:</b> ${u.behind === 1 ? '1 new change' : `${u.behind} new changes`}. Unvibe updates itself and restarts in about 20 seconds.`;
+  else if (u.checkedAt) line = `You have the newest version. Checked ${esc(new Date(u.checkedAt).toLocaleString())}.`;
+  else line = 'Not checked yet.';
+  return `<section class="sset" aria-labelledby="s4"><h2 id="s4">Updates</h2>
+      <div class="field"><label class="tm"><input type="checkbox" id="updCheck" ${set.updateCheck === false ? '' : 'checked'}><span>Tell me when a newer Unvibe is available</span></label>
+        <div class="sub" style="margin-top:6px">Once a day Unvibe asks github.com whether newer changes exist. It sends nothing about you, your projects or your code, and it only downloads something when you press “Update now”.</div></div>
+      <div class="field"><div id="updLine">${line}</div>
+        <div class="inline" style="margin-top:8px">${u.pending && set.updateCheck !== false ? '<button class="btn pri" id="updApply">Update now</button>' : ''}<button class="btn" id="updCheckNow" ${set.updateCheck === false || u.known === false ? 'disabled' : ''}>Check now</button><span class="sub" id="updSay" role="status" aria-live="polite"></span></div></div>
+    </section>`;
+}
+function bindUpdateSection() {
+  const stillHere = () => location.hash.startsWith('#/settings');          // don't repaint Settings over a page the learner has moved to
+  $('#updCheck').onchange = async (e) => { S.state.settings = await api('POST', '/api/settings', { updateCheck: e.target.checked }); await refreshUpdate(); if (stillHere()) renderSettings(); };
+  const ap = $('#updApply'); if (ap) ap.onclick = (e) => installUpdate(e.target, (t) => { const m = $('#updSay'); if (m) m.textContent = t; });
+  $('#updCheckNow').onclick = async (e) => {
+    const b = e.target, before = S.update?.checkedAt; b.disabled = true; b.textContent = 'Checking…';
+    try { S.update = await api('POST', '/api/update/check'); } catch {}
+    renderUpdate(); if (stillHere()) renderSettings();
+    if (S.update?.checkedAt === before && !S.update?.available) toast('Couldn’t check right now (offline, or too many tries). Try again later.');
+  };
+}
 
 async function refreshState(force) {
   S.state = await api('GET', '/api/state' + (force ? '?refresh=1' : ''));
@@ -545,9 +622,11 @@ function renderSettings() {
       <div class="field"><label class="flabel" for="cap">Safety stop for subscriptions</label>
         <div class="inline"><span class="muted">Don’t start AI work that would push my weekly limit past</span><input class="numin" id="cap" type="number" min="5" max="100" value="${set.weeklyCap}"><span class="muted">%</span></div></div>
     </section>
+    ${updateSection(set)}
     <footer class="sfoot sub">Unvibe runs on this computer while you use it. <button class="link" id="quit">Stop Unvibe</button></footer>
   </div></div>`;
   bindTeam();
+  bindUpdateSection();
   $('#refreshAI').onclick = async () => { await refreshState(true); renderSettings(); };
   $$('[data-login]').forEach((b) => b.onclick = async (e) => {
     e.preventDefault();

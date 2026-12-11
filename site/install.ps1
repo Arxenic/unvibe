@@ -2,7 +2,7 @@
 #   irm unvibeapp.vercel.app/install | iex
 # Optional environment variables (mainly for testing):
 #   UNVIBE_DIR        install folder            (default %LOCALAPPDATA%\Unvibe, or another drive if C: is nearly full)
-#   UNVIBE_SOURCE     app .zip URL or file path  (default: latest from GitHub)
+#   UNVIBE_SOURCE     app .zip URL or file path  (default: latest from GitHub; also lets Unvibe tell you later when a newer one exists)
 #   UNVIBE_TEMP       scratch folder             (default <install folder>\tmp)
 #   UNVIBE_NO_LAUNCH  1 = don't open Unvibe at the end
 #   UNVIBE_NODE       portable = always download a private copy of Node.js
@@ -23,6 +23,15 @@ function PickDir {
 }
 $Dir    = if ($env:UNVIBE_DIR) { $env:UNVIBE_DIR } else { PickDir }
 $Source = if ($env:UNVIBE_SOURCE) { $env:UNVIBE_SOURCE } else { 'https://github.com/Arxenic/unvibe/archive/refs/heads/main.zip' }
+# Which exact version are we about to install? Remembering it lets Unvibe tell you later when a newer one exists.
+# If GitHub doesn't answer, install the same as before, just without that note.
+$Sha = $null
+if (-not $env:UNVIBE_SOURCE) {
+  try {
+    $c = Invoke-RestMethod 'https://api.github.com/repos/Arxenic/unvibe/commits/main' -Headers @{ 'User-Agent' = 'unvibe-installer' } -TimeoutSec 8
+    if ($c.sha -match '^[0-9a-f]{40}$') { $Sha = $c.sha; $Source = "https://github.com/Arxenic/unvibe/archive/$Sha.zip" }
+  } catch {}
+}
 $Temp   = if ($env:UNVIBE_TEMP) { $env:UNVIBE_TEMP } else { Join-Path $Dir 'tmp' }   # downloads stay in the Unvibe folder
 $Site   = 'https://unvibeapp.vercel.app'
 
@@ -71,7 +80,14 @@ Say "Node.js: $node" 'DarkGray'
 Say 'Downloading Unvibe...'
 $appZip = Join-Path $Temp 'unvibe-app.zip'
 if (Test-Path $appZip) { Remove-Item $appZip -Recurse -Force }   # leftovers from an interrupted run
-if ($Source -match '^https?://') { Invoke-WebRequest $Source -OutFile $appZip -UseBasicParsing } else { Copy-Item $Source $appZip -Force }
+if ($Source -match '^https?://') {
+  try { Invoke-WebRequest $Source -OutFile $appZip -UseBasicParsing }
+  catch {
+    if (-not $Sha) { throw }
+    $Sha = $null   # the pinned download failed: fall back to the newest version, without the version note
+    Invoke-WebRequest 'https://github.com/Arxenic/unvibe/archive/refs/heads/main.zip' -OutFile $appZip -UseBasicParsing
+  }
+} else { Copy-Item $Source $appZip -Force }
 $unpack = Join-Path $Temp 'unvibe-app'
 if (Test-Path $unpack) { Remove-Item $unpack -Recurse -Force }
 Unzip $appZip $unpack
@@ -81,6 +97,7 @@ $app = Join-Path $Dir 'app'
 Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*$app*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 if (Test-Path $app) { Remove-Item $app -Recurse -Force }
 Move-Item $inner.FullName $app
+if ($Sha) { try { Set-Content -Path (Join-Path $app '.unvibe-build.json') -Value ('{"sha":"' + $Sha + '","channel":"installer"}') -Encoding ASCII } catch {} }
 Remove-Item $appZip, $unpack -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force (Join-Path $Dir 'data') | Out-Null
 $icon = Join-Path $app 'site\assets\unvibe.ico'

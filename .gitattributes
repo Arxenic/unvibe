@@ -5,3 +5,6 @@
 *.vbs text eol=crlf
 *.png binary
 *.ico binary
+
+# Not needed to run Unvibe: keep it out of the downloads (installer and updates) so they are small.
+/marketing export-ignore

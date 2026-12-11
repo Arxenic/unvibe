@@ -12,7 +12,7 @@ import { scanAsync } from './scan.js';
 import * as usage from './usage.js';
 import * as A from './analyze.js';
 import * as freeai from './freeai.js';
-import { getJob } from './jobs.js';
+import { getJob, beginUpdate, endUpdate } from './jobs.js';
 import * as router from './router.js';
 import { detectParts, withStatus } from './parts.js';
 import * as runner from './runner.js';
@@ -20,9 +20,11 @@ import * as dbview from './dbview.js';
 import * as github from './github.js';
 import * as local from './local.js';
 import * as guide from './guide.js';
+import { updater, startBackground, restartSelf } from './update.js';
 
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
 const TOKEN = crypto.randomBytes(18).toString('hex');
+const BOOT = crypto.randomBytes(6).toString('hex');   // changes on every start, so the page can tell a restart happened
 const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(WEB, '..', 'package.json'), 'utf8')).version; } catch { return '0'; } })();
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.glb': 'model/gltf-binary', '.webp': 'image/webp' };
 
@@ -104,12 +106,23 @@ route('GET', '/api/state', async (req, q) => {
   return { settings, providers, team: router.describe(providers, settings), projects: listProjects(), home: HOME };
 });
 route('POST', '/api/settings', async (req, q, body) => {
-  const allowed = ['provider', 'claudePath', 'codexPath', 'claudeModels', 'codexModel', 'weeklyCap', 'level', 'aiMode', 'teamOff', 'pin', 'localOnly', 'budgetMode'];
+  const allowed = ['provider', 'claudePath', 'codexPath', 'claudeModels', 'codexModel', 'weeklyCap', 'level', 'aiMode', 'teamOff', 'pin', 'localOnly', 'budgetMode', 'updateCheck'];
   const patch = Object.fromEntries(Object.entries(body || {}).filter(([k]) => allowed.includes(k)));
   if (patch.provider && !['claude', 'codex'].includes(patch.provider) && !freeai.isFree(patch.provider)) throw httpErr(400, 'Unknown provider');
   statusCache.t = 0;
   return saveSettings(patch);
 });
+route('GET', '/api/update', async () => updater.status());
+route('POST', '/api/update/check', async () => { await updater.check({ force: true }); return updater.status(); });
+route('POST', '/api/update/apply', async (req) => {
+  if (!beginUpdate()) throw httpErr(409, 'Unvibe is still working on something (or already updating). Update when it has finished.');
+  try { await updater.apply(); } catch (e) { endUpdate(); throw e; }      // on success it stays locked until the restart
+  try { restartSelf({ port: req.socket.localPort }); } catch (e) { console.error('restart failed: ' + (e.message || e)); }   // still stop: never keep running old code over new files
+  console.log('\n  Updated. Unvibe keeps running in the background and opens again in a few seconds.\n  To stop it, use Settings → Stop Unvibe in the page.\n');
+  setTimeout(() => process.exit(0), 400);                    // the page waits for the new copy to answer, then reloads itself
+  return { ok: true, boot: BOOT };
+});
+route('POST', '/api/update/dismiss', async (req, q, body) => updater.dismiss(String(body?.sha || '')));
 route('POST', '/api/providers/:p/login', async (req, q, body, { p }) => {
   if (!['claude', 'codex'].includes(p)) throw httpErr(400, 'Unknown provider');
   statusCache.t = 0;
@@ -340,7 +353,7 @@ export function start({ port = 4317, host = '127.0.0.1' } = {}) {
       const okHost = new RegExp(`^(127\\.0\\.0\\.1|localhost):${server.address().port}$`).test(req.headers.host || '');
       if (!okHost) return send(res, 403, { error: 'Bad host' });
       try {
-        if (url.pathname === '/api/ping') return send(res, 200, { app: 'unvibe', version: VERSION });
+        if (url.pathname === '/api/ping') return send(res, 200, { app: 'unvibe', version: VERSION, boot: BOOT });
         if (url.pathname.startsWith('/api/')) {
           if (req.headers['x-unvibe-token'] !== TOKEN) return send(res, 403, { error: 'Missing token' });
           for (const r of routes) {
@@ -368,6 +381,6 @@ export function start({ port = 4317, host = '127.0.0.1' } = {}) {
     });
     let tries = 0;
     server.on('error', (e) => { if (e.code === 'EADDRINUSE' && tries++ < 20) server.listen(++port, host); else reject(e); });
-    server.listen(port, host, () => resolve({ server, url: `http://127.0.0.1:${server.address().port}/` }));
+    server.listen(port, host, () => { startBackground(); resolve({ server, url: `http://127.0.0.1:${server.address().port}/` }); });
   });
 }
