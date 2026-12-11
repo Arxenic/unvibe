@@ -145,7 +145,7 @@ export function plan(meta) {
       }
       if (!framework) continue;
       services.push({ kind: 'python', dir: rel, name: rel || 'Python app', role: 'fullstack', framework, entry, req });
-      if (!findPython()) problems.push({ need: 'Python', text: 'This project uses Python. Install Python 3.10 or newer (tick “Add to PATH”), then press Check again.', link: 'https://www.python.org/downloads/' });
+      if (!findPython()) problems.push({ need: 'Python', text: `This project uses Python. Install Python 3.10 or newer${IS_WIN ? ' (tick “Add to PATH”)' : ''}, then press Check again.`, link: 'https://www.python.org/downloads/' });
       break;
     }
     // plain HTML

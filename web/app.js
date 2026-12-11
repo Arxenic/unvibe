@@ -646,10 +646,18 @@ function renderSettings() {
   $$('#bmode button').forEach((b) => b.onclick = async () => { S.state.settings = await api('POST', '/api/settings', { budgetMode: b.dataset.v }); renderSettings(); });
   $('#cap').onchange = async (e) => { const v = Math.max(5, Math.min(100, +e.target.value || 80)); S.state.settings = await api('POST', '/api/settings', { weeklyCap: v }); };
   $('#quit').onclick = async () => {
-    if (!confirm('Stop Unvibe? Your progress is saved. Open it again from the Unvibe icon on your desktop.')) return;
+    const again = reopenHint();
+    if (!confirm(`Stop Unvibe? Your progress is saved. ${again}`)) return;
     await api('POST', '/api/quit').catch(() => {});
-    view.innerHTML = '<div class="empty"><h2 style="font-size:18px;margin:0 0 6px">Unvibe stopped.</h2><p class="muted">You can close this tab. Open it again from the Unvibe icon on your desktop.</p></div>';
+    view.innerHTML = `<div class="empty"><h2 style="font-size:18px;margin:0 0 6px">Unvibe stopped.</h2><p class="muted">You can close this tab. ${esc(again)}</p></div>`;
   };
+}
+
+// How to start Unvibe again depends on how it was installed and on which computer.
+function reopenHint() {
+  const mac = /Macintosh|Mac OS X/.test(navigator.userAgent);
+  if (S.update?.kind === 'installer') return mac ? 'Open it again from Spotlight (Cmd+Space, type Unvibe) or Launchpad.' : 'Open it again from the Unvibe icon on your desktop.';
+  return 'Start it again the same way you started it (for example npm start).';
 }
 
 // ---------------- overview / analyze ----------------
