@@ -38,6 +38,13 @@ Every change must work on **Windows and macOS**. Linux should not break. GitHub 
 - How-to-update text per install type and platform lives in `howTo()` (`server/updatefmt.js`). The self-update (`server/selfupdate.js`) must keep working on both installed layouts.
 - Website (`site/index.html`): the main button follows the visitor's computer and always offers the other one. Install steps exist for Windows and Mac. Keep both up to date when install steps change.
 
+## Docs (`site/docs`)
+
+- The docs at unvibeapp.vercel.app/docs are Markdown files in `site/docs/content`; the menu is `site/docs/nav.json`. There is no build step: a merged change is live when the site is next deployed.
+- **A change people can see updates its docs page in the same pull request**: a new or renamed button or setting, a new install step, a changed limit or default. `test/docs.test.js` fails if a page is missing from the menu, a link is broken, the install lines differ between the docs, the website and the README, or the app drops a button name the docs tell people to click.
+- Write for learners: plain words, the exact on-screen names in **bold**, steps for Windows and Mac where they differ.
+- "Last updated" on each page and the "What's new" page come live from GitHub; nothing to edit by hand.
+
 ### Before you say a change is done
 
 - `npm test` passes on your machine, and the GitHub Actions jobs pass on Windows, macOS and Linux.

@@ -1,0 +1,30 @@
+{
+  "repo": "Arxenic/unvibe",
+  "sections": [
+    { "title": "Get started", "pages": [
+      { "p": "intro", "title": "What is Unvibe?" },
+      { "p": "install", "title": "Install" },
+      { "p": "first-project", "title": "Your first project" },
+      { "p": "connect-ai", "title": "Connect an AI" }
+    ] },
+    { "title": "Learn", "pages": [
+      { "p": "lessons", "title": "How a lesson works" },
+      { "p": "learn-one-part", "title": "Learn only one part" },
+      { "p": "your-app", "title": "Your app and Live" },
+      { "p": "cost", "title": "What it costs" }
+    ] },
+    { "title": "Keep it running", "pages": [
+      { "p": "updates", "title": "Updating Unvibe" },
+      { "p": "uninstall", "title": "Remove Unvibe" },
+      { "p": "privacy", "title": "Privacy and safety" }
+    ] },
+    { "title": "Help", "pages": [
+      { "p": "troubleshooting", "title": "Troubleshooting" },
+      { "p": "faq", "title": "Questions" },
+      { "p": "whats-new", "title": "What's new" }
+    ] },
+    { "title": "Contribute", "pages": [
+      { "p": "contributing", "title": "Help build Unvibe" }
+    ] }
+  ]
+}

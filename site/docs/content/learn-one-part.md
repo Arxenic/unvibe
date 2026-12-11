@@ -1,0 +1,18 @@
+# Learn only one part
+
+Don't want to rebuild the whole app? On the learning path, press **Learn only one part** and pick what you care about:
+
+- **Front end**, **Back end**, **API**, **Database** or **Login**;
+- **What changed**: what's new since you scanned, or since the newest commits;
+- or type anything, like "the map page" or "how payments work".
+
+Then choose how detailed: **Full**, **Simpler**, **Key parts only** or **In depth**, and press **Make my path**.
+
+The AI rebuilds the path around just that part of *this* project: only the lessons that cover it, grouped into short chapters, with one line on why each lesson is there. Your full path stays as it is, and you can keep several of these side by side.
+
+## What changed
+
+**What changed** compares your copy with the newest commits (or a folder with the version you scanned). It explains each change in plain words and lists changed files that no lesson covers yet, so nothing slips past you.
+
+> [!TIP]
+> The cost is shown before it runs. A focused path is much cheaper than analyzing the whole app again.

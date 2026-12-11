@@ -12,3 +12,7 @@
 
 - [ ] `site/install.ps1` and `site/install.sh` still match (see AGENTS.md → "Installers and updates come in pairs")
 - [ ] New test files are listed in `package.json` → `scripts.test`
+
+## If people will notice this change
+
+- [ ] The page in `site/docs/content` that describes it is updated (see AGENTS.md → "Docs")

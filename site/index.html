@@ -85,7 +85,7 @@ h2{font-size:26px;letter-spacing:-.015em;margin:0 0 8px;font-weight:600}
 .install-help b{color:var(--ink)}
 footer{margin-top:80px;padding:26px 0 40px;border-top:1px solid var(--line);color:var(--dim);font-size:13px;display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
 @media (max-width:860px){
-  header nav a:not(.star){display:none}
+  header nav a:not(.star):not([href="/docs"]){display:none}
   .hero{grid-template-columns:1fr;gap:28px;padding-top:28px}
   h1{font-size:34px}
   .steps,.ais,.faq{grid-template-columns:1fr}
@@ -96,7 +96,7 @@ footer{margin-top:80px;padding:26px 0 40px;border-top:1px solid var(--line);colo
 <div class="wrap">
   <header>
     <a class="brand" href="./"><img src="assets/logo.svg" alt=""><span>un<b>vibe</b></span></a>
-    <nav><a href="#how">How it works</a><a href="#ai">Free AI</a><a href="#faq">Questions</a><a class="star" href="https://github.com/Arxenic/unvibe" target="_blank" rel="noopener" style="margin-left:22px"><span><svg viewBox="0 0 16 16"><path d="M8 .25a.75.75 0 0 1 .67.42l1.88 3.8 4.2.61a.75.75 0 0 1 .41 1.28l-3.04 2.96.72 4.18a.75.75 0 0 1-1.09.79L8 12.33l-3.75 1.97a.75.75 0 0 1-1.09-.8l.72-4.17L.84 6.37a.75.75 0 0 1 .42-1.28l4.2-.61L7.33.67A.75.75 0 0 1 8 .25z"/></svg>Star</span><span class="n" data-stars>–</span></a></nav>
+    <nav><a href="/docs">Docs</a><a href="#how">How it works</a><a href="#ai">Free AI</a><a href="#faq">Questions</a><a class="star" href="https://github.com/Arxenic/unvibe" target="_blank" rel="noopener" style="margin-left:22px"><span><svg viewBox="0 0 16 16"><path d="M8 .25a.75.75 0 0 1 .67.42l1.88 3.8 4.2.61a.75.75 0 0 1 .41 1.28l-3.04 2.96.72 4.18a.75.75 0 0 1-1.09.79L8 12.33l-3.75 1.97a.75.75 0 0 1-1.09-.8l.72-4.17L.84 6.37a.75.75 0 0 1 .42-1.28l4.2-.61L7.33.67A.75.75 0 0 1 8 .25z"/></svg>Star</span><span class="n" data-stars>–</span></a></nav>
   </header>
 
   <div class="hero">
@@ -198,7 +198,7 @@ footer{margin-top:80px;padding:26px 0 40px;border-top:1px solid var(--line);colo
     <a class="star" href="https://github.com/Arxenic/unvibe" target="_blank" rel="noopener"><span><svg viewBox="0 0 16 16"><path d="M8 .25a.75.75 0 0 1 .67.42l1.88 3.8 4.2.61a.75.75 0 0 1 .41 1.28l-3.04 2.96.72 4.18a.75.75 0 0 1-1.09.79L8 12.33l-3.75 1.97a.75.75 0 0 1-1.09-.8l.72-4.17L.84 6.37a.75.75 0 0 1 .42-1.28l4.2-.61L7.33.67A.75.75 0 0 1 8 .25z"/></svg>Star Unvibe on GitHub</span><span class="n" data-stars>–</span></a>
   </div>
 
-  <footer><span>Unvibe · free and open</span><span><a href="https://github.com/Arxenic/unvibe">Source on GitHub</a></span></footer>
+  <footer><span>Unvibe · free and open</span><span><a href="/docs">Docs</a> · <a href="/docs?p=troubleshooting">Help</a> · <a href="https://github.com/Arxenic/unvibe">Source on GitHub</a></span></footer>
 </div>
 <script>
 const ua = navigator.userAgent;

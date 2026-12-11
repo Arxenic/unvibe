@@ -75,6 +75,8 @@ Each part of your code gets a complexity level (simple, medium or complex) from 
 Early. Working now: scan, analysis (Claude and ChatGPT), usage %, app map, learning path, ghost-typing workbench, explanations, checkpoints, progress.
 Free-AI connectors are tested against a simulated provider server; real keys haven't been tried yet. Not yet: re-sync after new commits, an installer for Linux. The Mac installer is tested on Apple silicon (macOS 26); Intel Macs, older macOS and Macs without the developer tools are covered by code and automated tests but not tried by hand.
 
+**User guide:** [unvibeapp.vercel.app/docs](https://unvibeapp.vercel.app/docs) (install, first project, AI, updating, troubleshooting; source in `site/docs`).
+
 Docs: `docs/VISION.md` (the idea and decisions), `docs/ARCHITECTURE.md` (how it works). The first clickable mock-up is in `concept/prototype.html`.
 
 ## Thanks

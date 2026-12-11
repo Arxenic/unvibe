@@ -623,7 +623,7 @@ function renderSettings() {
         <div class="inline"><span class="muted">Don’t start AI work that would push my weekly limit past</span><input class="numin" id="cap" type="number" min="5" max="100" value="${set.weeklyCap}"><span class="muted">%</span></div></div>
     </section>
     ${updateSection(set)}
-    <footer class="sfoot sub">Unvibe runs on this computer while you use it. <button class="link" id="quit">Stop Unvibe</button></footer>
+    <footer class="sfoot sub">Unvibe runs on this computer while you use it. <a class="link" href="https://unvibeapp.vercel.app/docs" target="_blank" rel="noopener">Help and docs</a> · <button class="link" id="quit">Stop Unvibe</button></footer>
   </div></div>`;
   bindTeam();
   bindUpdateSection();

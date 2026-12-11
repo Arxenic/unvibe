@@ -148,6 +148,13 @@ Your computer
   - Without the Command Line Tools, `/usr/bin/git` and `/usr/bin/python3` open an "install developer tools" window instead of failing. `blockedByMacShim()` treats them as missing (Git falls back to the .zip download).
 - **Tested on this Mac (Apple silicon):** install with a real private-Node download (≈1 min), into a folder with a space; opening it with a Finder-style bare PATH (Claude and ChatGPT found; they weren't before); the `unvibe://` link; **Update now** on the installed layout (restart keeps the PATH); re-install over an existing copy; uninstall leaving nothing registered. Not tried by hand: Intel Macs, macOS older than 26, a Mac without the Command Line Tools.
 
+### User docs (`site/docs`)
+
+- `site/docs/index.html` is a single page: the menu comes from `nav.json`, each page is a Markdown file in `content/`, rendered in the browser by `md.js` (no dependencies; escapes all HTML, only http(s)/in-site links). No build step, so the published docs are always the Markdown in the repo.
+- Pages are `/docs?p=<name>`: works on Vercel, GitHub Pages and any static server, with Back/Forward (`history.pushState`). Search loads every page on first use. "On this page" follows the `##`/`###` headings.
+- Live from GitHub, cached in `localStorage` and never blocking the page: "Last updated" per page (latest commit touching that file) and the "What's new" page (latest commits on `main`). Rate-limited or offline, those lines are simply left out.
+- `test/docs.test.js` keeps them honest (menu ↔ files, links and anchors, install lines identical in docs/site/README, UI labels the docs mention still exist in the app, renderer safety).
+
 ### Checks on every pull request (`.github/workflows/test.yml`)
 
 - `npm test` on Windows, macOS and Linux, Node 20 and 22. `test/install-sh.test.js` runs the real Mac installer against a stand-in download (skipped off macOS).
