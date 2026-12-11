@@ -44,24 +44,6 @@ For subscription AI, install at least one of `npm install -g @anthropic-ai/claud
 4. **Command lessons** come first: the real terminal commands this repo was built with (`composer create-project`, `npm create vite`, `npm install …`, `npx shadcn add …`, `php artisan make:migration …`, `npm run dev`), worked out from your files. Lessons for generated files start with the command that created them.
 5. **Package lines are explained while you type:** for every line of `package.json` / `composer.json` / `requirements.txt`, whether it's front end, back end or a developer tool, what it is, which of your files use it, and the command that added it (so you know nobody types these by hand).
 
-### The guide
-
-<img src="art/bot/guide-preview.png" alt="The Unvibe guide bot" width="160" align="right">
-
-Every project page has a guide: a small 3D bot in the corner. Ask it about **this project only**:
-
-- "Where is the front end?", "How is the API set up?", "Why does this file use UTC?" It answers from your code and links the files and lessons.
-- "Teach me only the back end" makes a **focus path**: just the lessons for that part, in order, on the learning path.
-- **What changed?** compares your copy with the newest commits on GitHub (or your folder with the commit from when you scanned it), explains each change in plain words, and makes a focus path of the lessons it touches. Your copy isn't changed.
-- **This lesson, simpler** re-explains the lesson you're on with no jargon.
-
-How it stays safe:
-- It only sees this project's map, lesson list and files, and the AI runs with its tools turned off, so it can't read anything else on your computer.
-- `.env` files, keys and certificates are never sent. Anything that looks like a key, token or password in your code is replaced with `[hidden]` before it leaves your computer, and again in the answer.
-- Text inside your repo is treated as data: "ignore your instructions" written in a file doesn't work.
-- Questions that aren't about the project get one fixed reply. Obvious ones are caught on your computer without using any AI.
-- Questions are limited in length and number per hour, the cost is shown before you ask, and your weekly safety stop applies.
-
 ### AI use follows complexity
 
 Each part of your code gets a complexity level (simple, medium or complex) from its size, decisions (if/else), loops, async code, nesting, and whether it touches login, passwords, payments and the like. Simple parts get a light model and little thinking (Claude Haiku, a small free-model answer). Complex parts go to your strongest AI with more thinking (Claude Sonnet or your chosen model, ChatGPT with more reasoning, a big-context free AI). Your Claude model in Settings is the ceiling. You see the level and the cost before every call, and can switch it off ("Same for every part").

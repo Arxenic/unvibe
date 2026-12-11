@@ -1,7 +1,6 @@
 import { GhostEditor } from './editor.js';
 import { functionAt, lineLabel } from './lessonview.js';
 import { renderApp, renderLive, stopLivePolling } from './live.js';
-import { syncGuide, hideGuide } from './guide.js';
 
 const TOKEN = document.querySelector('meta[name=unvibe-token]').content;
 const $ = (s, r = document) => r.querySelector(s);
@@ -87,7 +86,6 @@ async function route() {
   try {
     if (!S.state) S.state = await api('GET', '/api/state');
     if (!S.catalog) S.catalog = await api('GET', '/api/free/catalog');
-    if (!m) hideGuide();
     if (h === '/settings') { S.project = null; renderTop(); return renderSettings(); }
     const c = h.match(/^\/connect(?:\/([\w-]+))?$/);
     if (c) { S.project = null; renderTop(); return renderConnect(c[1]); }
@@ -95,7 +93,6 @@ async function route() {
     const id = m[1];
     if (S.projectId !== id || !S.project) { S.project = await api('GET', `/api/projects/${id}`); S.projectId = id; }
     const lctx = { api, toast, view, project: S.project };
-    queueMicrotask(() => syncGuide({ api, toast, project: S.project, lessonId: m[2] === 'l' ? m[3] : null }).catch(() => {}));
     if (m[2] === 'app') { S.project = await api('GET', `/api/projects/${id}`); lctx.project = S.project; renderTop('app'); return renderApp(lctx, query); }
     if (m[2] === 'live') { (S.liveSub ||= {})[id] = m[3] || 'app'; renderTop('live'); return renderLive(lctx, m[3] || 'app', query); }
     if (!S.project.analysis) { renderTop('path'); return renderOverview(); }
